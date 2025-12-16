@@ -1,81 +1,288 @@
 """
-Text-to-Speech (TTS) Service
-Current Date and Time (UTC): 2025-11-25 05:23:15
-Current User: lil-choco
-
-Features:
-- Google Cloud Text-to-Speech integration
-- Azure TTS fallback support
-- Multi-language support (Kannada, Hindi, English, etc.)
-- Proper error handling and logging
+ServVia Text-to-Speech Service
+Primary:  OpenAI TTS (natural voices, excellent Hindi support)
+Fallback: Google Cloud TTS
 """
+
 import asyncio
 import aiohttp
 import logging
-import uuid
 import os
+import re
+import uuid
+
+# Load environment variables from .env file
+from dotenv import load_dotenv
+load_dotenv()
+
 from google.cloud import texttospeech
 from google.oauth2 import service_account
 
 from common.constants import Constants
-from common.utils import clean_text
 from language_service.utils import get_language_by_code
 from django_core.config import Config
 
 logger = logging.getLogger(__name__)
 
-# ============================================================
-# GOOGLE CLOUD TTS CREDENTIALS
-# Current Date and Time (UTC): 2025-11-25 05:23:15
-# Current User: lil-choco
-# ============================================================
+# ==========================================
+# INITIALIZE CREDENTIALS
+# ==========================================
 
+# Google credentials
+google_credentials = None
 try:
-    # ✅ Try to load from settings first
-    from django.conf import settings
-    
-    gcp_cred_path = getattr(settings, 'GCP_TRANSLATION_CREDENTIALS_PATH', 
-                            r"C:\Users\cools\Downloads\servvia-google-credentials.json")
-    
-    if os.path.exists(gcp_cred_path):
-        credentials = service_account.Credentials.from_service_account_file(gcp_cred_path)
-        logger.info(f"✅ TTS credentials loaded: {gcp_cred_path}")
-    elif hasattr(Config, 'GOOGLE_APPLICATION_CREDENTIALS') and os.path.exists(Config.GOOGLE_APPLICATION_CREDENTIALS):
-        credentials = service_account.Credentials.from_service_account_file(Config.GOOGLE_APPLICATION_CREDENTIALS)
-        logger.info(f"✅ TTS credentials loaded from Config: {Config.GOOGLE_APPLICATION_CREDENTIALS}")
-    else:
-        logger.error(f"❌ TTS credentials file not found at: {gcp_cred_path}")
-        credentials = None
-        
+    google_credentials = service_account.Credentials.from_service_account_file(
+        Config.GOOGLE_APPLICATION_CREDENTIALS
+    )
+    logger.info("✅ Google TTS credentials loaded")
 except Exception as e:
-    logger.error(f"❌ Could not load TTS credentials: {e}")
-    credentials = None
+    logger.warning(f"⚠️ Google TTS credentials not available: {e}")
 
+# OpenAI client
+openai_client = None
+try:
+    from openai import OpenAI
+    api_key = os.getenv('OPENAI_API_KEY') or getattr(Config, 'OPENAI_API_KEY', None)
+    if api_key:
+        openai_client = OpenAI(api_key=api_key)
+        logger.info("✅ OpenAI TTS client initialized")
+    else:
+        logger.warning("⚠️ OpenAI API key not found for TTS")
+except Exception as e:
+    logger.warning(f"⚠️ OpenAI TTS client failed to initialize: {e}")
+
+
+# ==========================================
+# MAIN TTS FUNCTION
+# ==========================================
+
+async def synthesize_speech(
+    input_text: str,
+    input_language: str,
+    id_string: str = None,
+    aiohttp_session=None,
+    audio_encoding_format=None,
+    sample_rate_hertz=48000,
+) -> str:
+    """
+    Synthesize speech - tries OpenAI TTS first (natural voices), 
+    falls back to Google TTS if OpenAI fails.
+    
+    Args:
+        input_text: Text to convert to speech
+        input_language: Language code (en, hi, ta, te, etc.)
+        id_string: Unique identifier for the audio file
+        aiohttp_session: Optional aiohttp session (for Azure)
+        audio_encoding_format: Audio format (MP3 or OGG)
+        sample_rate_hertz: Sample rate for audio
+        
+    Returns:
+        Path to the generated audio file, or None if all methods failed
+    """
+    # Generate unique ID if not provided
+    id_string = str(uuid.uuid4()) if not id_string else str(id_string)
+    
+    # Clean text for speech synthesis
+    cleaned_text = clean_text_for_speech(input_text)
+    
+    # Validate text
+    if not cleaned_text or len(cleaned_text.strip()) < 2:
+        logger.warning("Text too short or empty for TTS")
+        return None
+    
+    # Truncate if too long (OpenAI limit is 4096 chars)
+    if len(cleaned_text) > 4000:
+        cleaned_text = cleaned_text[:4000] + "..."
+        logger.info("Text truncated to 4000 characters for TTS")
+    
+    logger.info(f"🔊 TTS request: {len(cleaned_text)} chars, language: {input_language}")
+    
+    # Try OpenAI TTS first (much better quality and natural sounding)
+    if openai_client:
+        try:
+            result = await synthesize_with_openai(cleaned_text, input_language, id_string)
+            if result:
+                logger.info(f"✅ OpenAI TTS success: {result}")
+                return result
+        except Exception as e:
+            logger.error(f"OpenAI TTS failed: {e}")
+    
+    # Fallback to Google TTS
+    if google_credentials:
+        try: 
+            result = await synthesize_with_google(
+                cleaned_text,
+                input_language,
+                id_string,
+                audio_encoding_format,
+                sample_rate_hertz
+            )
+            if result:
+                logger.info(f"✅ Google TTS success: {result}")
+                return result
+        except Exception as e:
+            logger.error(f"Google TTS failed: {e}")
+    
+    logger.error("❌ All TTS methods failed")
+    return None
+
+
+# ==========================================
+# OPENAI TTS (PRIMARY - NATURAL VOICES)
+# ==========================================
+
+async def synthesize_with_openai(text: str, language: str, id_string: str) -> str:
+    """
+    Use OpenAI TTS for natural-sounding speech.
+    
+    Args:
+        text: Cleaned text to synthesize
+        language: Language code (used for logging)
+        id_string: Unique file identifier
+        
+    Returns: 
+        Path to generated MP3 file
+    """
+    file_name = f"response_{id_string}.mp3"
+    
+    # Choose voice based on use case
+    voice = "nova"
+    
+    logger.info(f"🎤 OpenAI TTS: voice={voice}, language={language}, chars={len(text)}")
+    
+    try:
+        # Call OpenAI TTS API
+        response = await asyncio.to_thread(
+            openai_client.audio.speech.create,
+            model="tts-1",  # Use "tts-1-hd" for higher quality (2x cost)
+            voice=voice,
+            input=text,
+            response_format="mp3"
+        )
+        
+        # Write audio to file
+        with open(file_name, "wb") as f:
+            for chunk in response.iter_bytes():
+                f.write(chunk)
+        
+        logger.info(f"✅ OpenAI TTS generated: {file_name}")
+        return file_name
+        
+    except Exception as e:
+        logger.error(f"OpenAI TTS synthesis error: {e}", exc_info=True)
+        raise
+
+
+# ==========================================
+# GOOGLE TTS (FALLBACK)
+# ==========================================
+
+async def synthesize_with_google(
+    text: str,
+    input_language: str,
+    id_string: str,
+    audio_encoding_format=None,
+    sample_rate_hertz=48000
+) -> str:
+    """
+    Fallback: Use Google Cloud TTS.
+    
+    Args:
+        text: Cleaned text to synthesize
+        input_language: Language code
+        id_string: Unique file identifier
+        audio_encoding_format: MP3 or OGG
+        sample_rate_hertz: Audio sample rate
+        
+    Returns: 
+        Path to generated audio file
+    """
+    # Determine file format
+    if audio_encoding_format and str(audio_encoding_format).lower() == Constants.MP3:
+        audio_encoding = texttospeech.AudioEncoding.MP3
+        file_name = f"response_{id_string}.{Constants.MP3}"
+    else:
+        audio_encoding = texttospeech.AudioEncoding.OGG_OPUS
+        file_name = f"response_{id_string}.{Constants.OGG}"
+    
+    # Clean language code
+    input_language = input_language.split("-")[0] if "-" in input_language else input_language
+    
+    # Map language codes to Google BCP codes
+    language_map = {
+        'en': 'en-IN',
+        'hi': 'hi-IN',
+        'ta': 'ta-IN',
+        'te': 'te-IN',
+        'kn': 'kn-IN',
+        'ml': 'ml-IN',
+        'bn': 'bn-IN',
+        'gu': 'gu-IN',
+        'mr': 'mr-IN',
+        'pa': 'pa-IN',
+        'ur': 'ur-IN',
+    }
+    
+    # Try to get language code from language service
+    language_code = "en-IN"  # Default to Indian English
+    
+    # Assuming get_language_by_code is available and working
+    language = get_language_by_code(input_language)
+    if language:
+        language_code = language.get("bcp_code", language_map.get(input_language, "en-IN"))
+    else:
+        language_code = language_map.get(input_language, "en-IN")
+    
+    logger.info(f"🎤 Google TTS: language_code={language_code}, chars={len(text)}")
+    
+    try:
+        # Create synthesis input
+        synthesis_input = texttospeech.SynthesisInput(text=text)
+        
+        # Configure voice
+        voice = texttospeech.VoiceSelectionParams(
+            language_code=language_code,
+            ssml_gender=texttospeech.SsmlVoiceGender.FEMALE,
+        )
+        
+        # Configure audio
+        audio_config = texttospeech.AudioConfig(
+            audio_encoding=audio_encoding,
+            sample_rate_hertz=sample_rate_hertz
+        )
+        
+        # Create client and synthesize
+        client = texttospeech.TextToSpeechClient(credentials=google_credentials)
+        
+        response = await asyncio.to_thread(
+            client.synthesize_speech,
+            input=synthesis_input,
+            voice=voice,
+            audio_config=audio_config,
+        )
+        
+        # Write to file
+        with open(file_name, "wb") as out:
+            out.write(response.audio_content)
+        
+        logger.info(f"✅ Google TTS generated: {file_name}")
+        return file_name
+        
+    except Exception as e:
+        logger.error(f"Google TTS synthesis error: {e}", exc_info=True)
+        raise
+
+
+# ==========================================
+# AZURE TTS (LEGACY SUPPORT)
+# ==========================================
 
 async def synthesize_speech_azure(text_to_synthesize, language_code, aiohttp_session):
     """
-    Synthesise speech using Azure TTS model.
-    Current Date and Time (UTC): 2025-11-25 05:23:15
-    Current User: lil-choco
-    
-    Azure TTS Docs: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/
-    
-    Args:
-        text_to_synthesize: Text to convert to speech
-        language_code: Language code (e.g., 'en-US', 'kn-IN')
-        aiohttp_session: Async HTTP session
-        
-    Returns:
-        Audio content as bytes or None if failed
+    Synthesise speech using Azure TTS model (legacy support).
     """
     audio_content = None
 
-    # Check if Azure credentials are available
-    if not hasattr(Config, 'AZURE_SERVICE_REGION') or not hasattr(Config, 'AZURE_SUBSCRIPTION_KEY'):
-        logger.warning("⚠️ Azure TTS credentials not configured")
-        return None
-
-    # Use Azure for Speech synthesis
     url = f"https://{Config.AZURE_SERVICE_REGION}.tts.speech.microsoft.com/cognitiveservices/v1"
     headers = {
         "Ocp-Apim-Subscription-Key": Config.AZURE_SUBSCRIPTION_KEY,
@@ -83,21 +290,19 @@ async def synthesize_speech_azure(text_to_synthesize, language_code, aiohttp_ses
         "X-Microsoft-OutputFormat": "ogg-48khz-16bit-mono-opus",
     }
 
-    # Select appropriate voice based on language
-    AZURE_VOICE = "en-GB-SoniaNeural"  # Default
-    
+    # Select voice based on language
+    AZURE_VOICE = "en-GB-SoniaNeural"
     if language_code == "en-KE":
         AZURE_VOICE = "en-KE-AsiliaNeural"
     elif language_code == "sw-KE":
         AZURE_VOICE = "sw-KE-ZuriNeural"
     elif language_code == "en-NG":
         AZURE_VOICE = "en-NG-EzinneNeural"
-    elif language_code == "en-US":
-        AZURE_VOICE = "en-US-JennyNeural"
     elif language_code == "hi-IN":
         AZURE_VOICE = "hi-IN-SwaraNeural"
+    elif language_code == "en-IN":
+        AZURE_VOICE = "en-IN-NeerjaNeural"
 
-    # The body of the request
     body = f"""
     <speak version='1.0' xml:lang='{language_code}'>
         <voice xml:lang='{language_code}' xml:gender='Female' name='{AZURE_VOICE}'>
@@ -105,217 +310,122 @@ async def synthesize_speech_azure(text_to_synthesize, language_code, aiohttp_ses
         </voice>
     </speak>
     """
-    
+
     try:
         async with aiohttp_session.post(url, data=body, headers=headers) as response:
-            if response.status == 200:
-                audio_content = await response.read()
-                logger.info(f"✅ Azure TTS synthesis successful")
-            else:
-                logger.error(f"❌ Azure TTS failed with status: {response.status}")
-                
-    except Exception as e:
-        logger.error(f"❌ Azure TTS error: {e}", exc_info=True)
+            audio_content = await response.read() if response.status == 200 else None
+    except Exception as e: 
+        logger.error(f"Azure TTS error: {e}")
 
     return audio_content
 
 
-async def synthesize_speech(
-    input_text: str,
-    input_language: str,
-    id_string: str = None,
-    aiohttp_session=None,
-    audio_encoding_format=texttospeech.AudioEncoding.OGG_OPUS,
-    sample_rate_hertz=48000,
-) -> str:
+# ==========================================
+# TEXT CLEANING FOR SPEECH
+# ==========================================
+
+def clean_text_for_speech(text: str) -> str:
     """
-    Synthesise speech using Google TTS with fallback to Azure
-    Current Date and Time (UTC): 2025-11-25 05:23:15
-    Current User: lil-choco
+    Clean text for natural speech synthesis.
     
-    Google TTS Docs: https://cloud.google.com/text-to-speech/docs/
+    Removes:
+    - Markdown formatting (headers, bold, italic, links, etc.)
+    - Emojis and special characters
+    - Table formatting
+    - Code blocks
+    - Excessive whitespace
+    
+    Converts: 
+    - Newlines to natural pauses (periods)
+    - Bullet points to flowing text
     
     Args:
-        input_text: Text to convert to speech
-        input_language: Language code (e.g., 'en', 'kn', 'hi')
-        id_string: Unique identifier for the audio file
-        aiohttp_session: Async HTTP session for Azure fallback
-        audio_encoding_format: Audio format (OGG_OPUS or MP3)
-        sample_rate_hertz: Sample rate (default: 48000)
+        text: Raw text with potential markdown
         
     Returns:
-        Path to generated audio file or None if failed
+        Clean text suitable for TTS
     """
-    # Generate unique file ID
-    id_string = uuid.uuid4() if not id_string else id_string
-    file_name = f"response_{id_string}.{Constants.OGG}"
+    if not text:
+        return ""
     
-    # Clean and validate input text
-    input_text = clean_text(input_text)
+    clean = text
     
-    if not input_text or input_text.strip() == "":
-        logger.error("❌ Empty text provided for speech synthesis")
-        return None
+    # Remove markdown headers (# ## ### etc.)
+    clean = re.sub(r'#{1,6}\s*', '', clean)
     
-    # Limit text length (Google TTS has 5000 char limit)
-    if len(input_text) > 5000:
-        logger.warning(f"⚠️ Text too long ({len(input_text)} chars), truncating to 5000")
-        input_text = input_text[:4997] + "..."
+    # Remove bold/italic but keep the text
+    clean = re.sub(r'\*\*([^*]+)\*\*', r'\1', clean)
+    clean = re.sub(r'\*([^*]+)\*', r'\1', clean)
+    clean = re.sub(r'__([^_]+)__', r'\1', clean)
+    clean = re.sub(r'_([^_]+)_', r'\1', clean)
     
-    logger.info(f"🔊 Synthesizing speech: '{input_text[:50]}...' in language: {input_language}")
+    # Remove code blocks entirely
+    clean = re.sub(r'```[\s\S]*?```', '', clean)
+    clean = re.sub(r'`([^`]+)`', r'\1', clean)
     
-    synthesis_input = texttospeech.SynthesisInput(text=input_text)
+    # Remove links but keep link text
+    clean = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', clean)
     
-    # Default language code
-    language_code = "en-US"
+    # Remove images entirely
+    clean = re.sub(r'!\[([^\]]*)\]\([^)]+\)', '', clean)
     
-    # Extract base language code (kn-IN → kn)
-    input_language_base = input_language.split("-")[0] if "-" in input_language else input_language
-
-    # Determine audio format
-    if audio_encoding_format and str(audio_encoding_format).lower() == Constants.MP3:
-        audio_encoding_format = texttospeech.AudioEncoding.MP3
-        file_name = f"response_{id_string}.{Constants.MP3}"
-    else:
-        audio_encoding_format = texttospeech.AudioEncoding.OGG_OPUS
-
-    sample_rate_hertz = sample_rate_hertz if sample_rate_hertz else 48000
-
-    try:
-        # Try to get language from database
-        language = get_language_by_code(input_language_base)
-        
-        if language:
-            language_code = language.get("bcp_code")
-            logger.info(f"✅ Using BCP code: {language_code} for language: {input_language_base}")
-        else:
-            # Fallback: Map common language codes to BCP-47 codes
-            language_map = {
-                "en": "en-US",
-                "hi": "hi-IN",
-                "kn": "kn-IN",  # Kannada
-                "ta": "ta-IN",  # Tamil
-                "te": "te-IN",  # Telugu
-                "ml": "ml-IN",  # Malayalam
-                "bn": "bn-IN",  # Bengali
-                "mr": "mr-IN",  # Marathi
-                "gu": "gu-IN",  # Gujarati
-                "pa": "pa-IN",  # Punjabi
-                "es": "es-ES",  # Spanish
-                "fr": "fr-FR",  # French
-                "de": "de-DE",  # German
-                "zh": "zh-CN",  # Chinese
-                "ja": "ja-JP",  # Japanese
-                "ko": "ko-KR",  # Korean
-            }
-            language_code = language_map.get(input_language_base, "en-US")
-            logger.warning(f"⚠️ Language {input_language_base} not in database, using: {language_code}")
-
-        # Check if Google TTS credentials are available
-        if not credentials:
-            logger.error("❌ Google TTS credentials not available")
-            
-            # Try Azure fallback if available
-            if aiohttp_session:
-                logger.info("🔄 Attempting Azure TTS fallback...")
-                audio_content = await synthesize_speech_azure(input_text, language_code, aiohttp_session)
-                
-                if audio_content:
-                    with open(file_name, "wb") as out:
-                        out.write(audio_content)
-                    logger.info(f"✅ Azure TTS successful: {file_name}")
-                    return file_name
-            
-            return None
-
-        # Use Google TTS for speech synthesis
-        voice = texttospeech.VoiceSelectionParams(
-            language_code=language_code,
-            ssml_gender=texttospeech.SsmlVoiceGender.FEMALE,
-        )
-        
-        audio_config = texttospeech.AudioConfig(
-            audio_encoding=audio_encoding_format, 
-            sample_rate_hertz=sample_rate_hertz
-        )
-        
-        text_to_speech_client = texttospeech.TextToSpeechClient(credentials=credentials)
-
-        try:
-            logger.info(f"📡 Calling Google TTS API...")
-            
-            response = await asyncio.to_thread(
-                text_to_speech_client.synthesize_speech,
-                input=synthesis_input,
-                voice=voice,
-                audio_config=audio_config,
-            )
-            
-            audio_content = response.audio_content
-            
-            if not audio_content:
-                logger.error("❌ Google TTS returned empty audio content")
-                return None
-
-            # Write audio to file
-            with open(file_name, "wb") as out:
-                out.write(audio_content)
-            
-            # Verify file was created and has content
-            if os.path.exists(file_name):
-                file_size = os.path.getsize(file_name)
-                logger.info(f"✅ Successfully wrote voice response to file: {file_name} ({file_size} bytes)")
-            else:
-                logger.error(f"❌ File not created: {file_name}")
-                return None
-
-        except Exception as tts_error:
-            logger.error(f"❌ Google TTS API error: {str(tts_error)}", exc_info=True)
-            
-            # Try Azure fallback
-            if aiohttp_session:
-                logger.info("🔄 Attempting Azure TTS fallback after Google TTS failure...")
-                audio_content = await synthesize_speech_azure(input_text, language_code, aiohttp_session)
-                
-                if audio_content:
-                    with open(file_name, "wb") as out:
-                        out.write(audio_content)
-                    logger.info(f"✅ Azure TTS fallback successful: {file_name}")
-                    return file_name
-            
-            return None
-
-    except Exception as e:
-        logger.error(f"❌ TTS Error: {e}", exc_info=True)
-        return None
-
-    return file_name
-
-
-def get_supported_languages():
-    """
-    Get list of supported languages for TTS
+    # Remove HTML tags
+    clean = re.sub(r'<[^>]+>', '', clean)
     
-    Returns:
-        dict: Mapping of language codes to language names
-    """
-    return {
-        "en-US": "English (United States)",
-        "en-GB": "English (United Kingdom)",
-        "en-IN": "English (India)",
-        "hi-IN": "Hindi (India)",
-        "kn-IN": "Kannada (India)",
-        "ta-IN": "Tamil (India)",
-        "te-IN": "Telugu (India)",
-        "ml-IN": "Malayalam (India)",
-        "bn-IN": "Bengali (India)",
-        "mr-IN": "Marathi (India)",
-        "gu-IN": "Gujarati (India)",
-        "pa-IN": "Punjabi (India)",
-        "es-ES": "Spanish (Spain)",
-        "fr-FR": "French (France)",
-        "de-DE": "German (Germany)",
-        "zh-CN": "Chinese (Simplified)",
-        "ja-JP": "Japanese (Japan)",
-        "ko-KR": "Korean (South Korea)",
-    }
+    # Clean up table formatting
+    clean = re.sub(r'\|', ' ', clean)
+    clean = re.sub(r'-{3,}', '', clean)
+    clean = re.sub(r': ?-+: ?', '', clean)
+    
+    # Remove horizontal rules
+    clean = re.sub(r'^\s*[-*_]{3,}\s*$', '', clean, flags=re.MULTILINE)
+    
+    # Convert bullet points to flowing text
+    clean = re.sub(r'^\s*[-*+]\s+', '', clean, flags=re.MULTILINE)
+    clean = re.sub(r'^\s*\d+\.\s+', '', clean, flags=re.MULTILINE)
+    
+    # Remove common emojis used in the app
+    emoji_chars = (
+        '🔬📋🏥📊🔍💊⚠️✅❌🟢🟡🔴👤🎯📚🧠💪🥗🩺📌📈❓🚨⚡🌿⏰💧📅🔗👋'
+        '📸📄🎤💡🏃‍♂️🥛🍵☕🌡️💤😊🙏🌙☀️🍃🧪💉🏋️‍♀️🧘‍♂️🥦🍎🥕🍋'
+    )
+    for emoji in emoji_chars:
+        clean = clean.replace(emoji, '')
+    
+    # Remove Unicode emoji ranges
+    emoji_pattern = re.compile(
+        "["
+        "\U0001F600-\U0001F64F"  # emoticons
+        "\U0001F300-\U0001F5FF"  # symbols & pictographs
+        "\U0001F680-\U0001F6FF"  # transport & map symbols
+        "\U0001F1E0-\U0001F1FF"  # flags
+        "\U00002702-\U000027B0"  # dingbats
+        "\U000024C2-\U0001F251"  # enclosed characters
+        "\U0001F900-\U0001F9FF"  # supplemental symbols
+        "\U0001FA00-\U0001FA6F"  # chess symbols
+        "\U0001FA70-\U0001FAFF"  # symbols extended-a
+        "\U00002600-\U000026FF"  # misc symbols
+        "\U00002700-\U000027BF"  # dingbats
+        "]+",
+        flags=re.UNICODE
+    )
+    clean = emoji_pattern.sub('', clean)
+    
+    # Clean up whitespace
+    clean = re.sub(r'\n+', '. ', clean)  # Newlines become pauses
+    clean = re.sub(r'\s+', ' ', clean)   # Multiple spaces to single
+    clean = re.sub(r'\.\s*\. ', '. ', clean)  # Multiple periods to single period and space
+    clean = re.sub(r',\s*,', ',', clean)   # Multiple commas
+    
+    # Remove any remaining problematic characters (surrogates)
+    # This fixes the UnicodeEncodeError
+    clean = clean.encode('utf-8', errors='ignore').decode('utf-8')
+    
+    # Final trim
+    clean = clean.strip()
+    
+    # Remove leading/trailing punctuation
+    clean = re.sub(r'^[.,;:\s]+', '', clean)
+    clean = re.sub(r'[.,;:\s]+$', '.', clean)
+    
+    return clean

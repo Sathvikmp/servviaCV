@@ -534,7 +534,7 @@
         transform: scale(1.05);
       }
 
-      . send-btn.active {
+      .send-btn.active {
         display: flex;
       }
 
@@ -549,7 +549,7 @@
         padding: 0.5rem;
         display: flex;
         flex-direction: column;
-        gap: 0. 25rem;
+        gap: 0.25rem;
         min-width: 200px;
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
         animation: slideUp 0.2s ease;
@@ -603,7 +603,59 @@
       }
 
       .hidden {
-        display: none ! important;
+        display: none !important;
+      }
+
+      /* Speaker button for TTS */
+      .message-actions {
+          display: flex;
+          justify-content: flex-end;
+          margin-top: 1rem;
+          padding-top: 0.75rem;
+          border-top: 1px solid rgba(220, 38, 38, 0.1);
+      }
+
+      .speaker-btn {
+          width: 36px;
+          height: 36px;
+          background: rgba(220, 38, 38, 0.1);
+          border: 1px solid rgba(220, 38, 38, 0.2);
+          border-radius: 50%;
+          color: rgba(255, 255, 255, 0.6);
+          cursor: pointer;
+          transition: all 0.3s ease;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 0.9rem;
+      }
+
+      .speaker-btn:hover {
+          background: rgba(220, 38, 38, 0.2);
+          color: #dc2626;
+          transform: scale(1.05);
+      }
+
+      .speaker-btn.speaking {
+          background: rgba(220, 38, 38, 0.3);
+          color: #dc2626;
+          animation: speakerPulse 1.5s infinite;
+      }
+
+      @keyframes speakerPulse {
+          0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.4); }
+          50% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
+      }
+      
+      /* Mic recording pulse */
+      .mic-btn.recording {
+        background: #ff4444 !important;
+        animation: pulseRecording 1.5s infinite;
+      }
+      
+      @keyframes pulseRecording {
+          0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 68, 68, 0.7); }
+          50% { transform: scale(1.05); box-shadow: 0 0 0 10px rgba(255, 68, 68, 0); }
       }
 
     </style>
@@ -638,7 +690,7 @@
 
       <div class="chat-wrapper">
         <div id="chat">
-          <!-- Email Login Screen -->
+          
           <div id="emailScreen" class="screen active">
             <div class="welcome-screen">
               <div class="welcome-icon">
@@ -679,7 +731,6 @@
             </div>
           </div>
 
-          <!-- Profile Onboarding Screen -->
           <div id="onboardingScreen" class="screen">
             <div class="onboarding-screen">
               <div class="welcome-icon">
@@ -745,16 +796,13 @@
             </div>
           </div>
 
-          <!-- Chat Screen -->
           <div id="chatScreen" class="screen clearfix">
-            <!-- Messages appear here -->
-          </div>
+            </div>
         </div>
       </div>
 
       <div class="input-container" id="inputContainer">
         <div class="input-wrapper">
-          <!-- Plus icon button on the left -->
           <button class="icon-btn plus-btn" onclick="toggleOptionsMenu()" title="Add attachments">
             <i class="fas fa-plus"></i>
           </button>
@@ -763,24 +811,20 @@
             type="text"
             id="userInput"
             placeholder="Ask about symptoms, remedies, or health concerns..."
-            onkeypress="if(event. key === 'Enter') sendMessage()"
+            onkeypress="if(event.key === 'Enter') sendMessage()"
           />
     
-          <!-- Mic icon on the right -->
           <button id="recordButton" class="icon-btn mic-btn" onclick="toggleVoiceInput()" title="Voice input">
               <i id="micIcon" class="fas fa-microphone"></i>
           </button>
     
-          <!-- Send button (shows when typing) -->
           <button id="sendButton" class="icon-btn send-btn" onclick="sendMessage()">
             <i class="fas fa-paper-plane"></i>
           </button>
         </div>
   
-        <!-- Options menu (hidden by default) -->
         <div id="optionsMenu" class="options-menu hidden">
-          <!-- Skin Analysis Options -->
-          <div style="padding: 0. 5rem 1rem; color: rgba(255,255,255,0.4); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px;">Skin Analysis</div>
+          <div style="padding: 0.5rem 1rem; color: rgba(255,255,255,0.4); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px;">Skin Analysis</div>
   
           <button class="option-item" onclick="triggerSkinCamera(event)">
             <i class="fas fa-camera"></i>
@@ -794,7 +838,6 @@
   
           <div style="height: 1px; background: rgba(220,38,38,0.2); margin: 0.5rem 0;"></div>
   
-          <!-- Lab Report Options -->
           <div style="padding: 0.5rem 1rem; color: rgba(255,255,255,0.4); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px;">Lab Report</div>
   
           <button class="option-item" onclick="triggerLabCamera(event)">
@@ -808,11 +851,10 @@
           </button>
         </div>
 
-        <!-- Hidden file inputs -->
         <input type="file" id="hiddenSkinInput" accept="image/*" style="display: none;" onchange="handleDirectSkinUpload(event)" />
         <input type="file" id="hiddenSkinInputCamera" accept="image/*" capture="environment" style="display: none;" onchange="handleDirectSkinUpload(event)" />
 
-       <input type="file" id="hiddenLabInput" multiple style="display: none;" onchange="handleDirectLabUpload(event)" />
+        <input type="file" id="hiddenLabInput" multiple style="display: none;" onchange="handleDirectLabUpload(event)" />
         <input type="file" id="hiddenLabInputCamera" accept="image/*" capture="environment" style="display: none;" onchange="handleDirectLabUpload(event)" />
 
         <div id="loadingIcon" class="loading hidden">
@@ -826,6 +868,20 @@
       const baseUrl = "";
       let userEmail = "";
       let userProfile = null;
+      
+      // TTS variables
+      let currentAudio = null;
+      let isSpeaking = false;
+      let currentSpeakerBtn = null;
+      
+      // Voice input variables
+      let micStream = null;
+      let mediaRecorder = null;
+      let recognition = null;
+      let isRecording = false;
+
+      // Configure marked.js
+      marked.setOptions({ mangle: false, headerIds: false });
 
       function showScreen(screenId) {
         document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -848,7 +904,6 @@
           const editBtn = document.getElementById('editProfileBtn');
           
           profileName.textContent = userProfile.first_name || 'User';
-          
           const allergies = parseProfileArray(userProfile.allergies);
           const conditions = parseProfileArray(userProfile.medical_conditions);
           
@@ -868,7 +923,6 @@
 
       function editProfile() {
         document.getElementById('onboardingTitle').textContent = 'Update Your Profile';
-        
         const allergies = parseProfileArray(userProfile.allergies);
         const conditions = parseProfileArray(userProfile.medical_conditions);
         const medications = parseProfileArray(userProfile.current_medications);
@@ -884,21 +938,18 @@
 
       async function checkUserProfile() {
         const email = document.getElementById("emailInput").value.trim();
-        
         if (!email || !email.includes("@")) {
           alert("Please enter a valid email address");
           return;
         }
 
         userEmail = email;
-        
         try {
           const response = await fetch(`${baseUrl}/api/profile/profile/check_profile/`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ email_id: email }),
           });
-
           const data = await response.json();
 
           if (data.exists && data.is_complete) {
@@ -919,7 +970,6 @@
         const allergies = document.getElementById("allergiesInput").value.trim();
         const conditions = document.getElementById("conditionsInput").value.trim();
         const medications = document.getElementById("medicationsInput").value.trim();
-
         if (!name) {
           alert("Please enter your name");
           return;
@@ -937,7 +987,6 @@
               current_medications: medications,
             }),
           });
-
           const data = await response.json();
 
           if (data.success) {
@@ -965,7 +1014,6 @@
           <div style="font-size: 3rem; margin-bottom: 1rem;">👋</div>
           <h2 style="font-size: 1.5rem; margin-bottom: 0.5rem; color: #ffffff;">Welcome back, ${userProfile.first_name}!</h2>
           <p style="color: rgba(255,255,255,0.6); margin-bottom: 1.5rem;">I'm ServVia, your personalized health companion</p>`;
-
         if (allergies.length > 0) {
           welcomeMsg += `<div style="display: inline-flex; align-items: center; gap: 0.5rem; background: rgba(220, 38, 38, 0.1); border: 1px solid rgba(220, 38, 38, 0.3); padding: 0.75rem 1.5rem; border-radius: 8px; margin-bottom: 1rem;">
             <i class="fas fa-shield-alt" style="color: #dc2626;"></i>
@@ -974,7 +1022,6 @@
         }
 
         welcomeMsg += `<p style="margin-top: 2rem; color: rgba(255,255,255,0.7);">How can I help you today?</p></div>`;
-
         chatScreen.innerHTML = welcomeMsg;
         document.getElementById("userInput").focus();
       }
@@ -989,17 +1036,27 @@
         
         if (sender === "bot") {
           contentDiv.innerHTML = marked.parse(message);
+          
+          // Add speaker button for bot messages
+          const actionsDiv = document.createElement("div");
+          actionsDiv.className = "message-actions";
+          
+          const speakerBtn = document.createElement("button");
+          speakerBtn.className = "speaker-btn";
+          speakerBtn.innerHTML = '<i class="fas fa-volume-up"></i>';
+          speakerBtn.title = "Listen to response";
+          speakerBtn.onclick = () => toggleSpeech(message, speakerBtn);
+          
+          actionsDiv.appendChild(speakerBtn);
+          contentDiv.appendChild(actionsDiv);
+          
         } else {
           contentDiv.textContent = message;
         }
         
         messageDiv.appendChild(contentDiv);
         chatScreen.appendChild(messageDiv);
-        
-        const chatContainer = chatScreen.parentElement;
-        setTimeout(() => {
-          chatContainer.scrollTop = chatContainer.scrollHeight;
-        }, 100);
+        scrollChatToBottom();
       }
 
       async function sendMessage() {
@@ -1013,13 +1070,13 @@
         
         const loadingIcon = document.getElementById("loadingIcon");
         loadingIcon.classList.remove("hidden");
-        
         const chatScreen = document.getElementById("chatScreen");
         const loadingMsg = document.createElement("div");
         loadingMsg.className = "message bot-message";
         loadingMsg.id = "loadingMsg";
         loadingMsg.innerHTML = '<div class="message-content"><i class="fas fa-spinner fa-spin"></i> Analyzing...</div>';
         chatScreen.appendChild(loadingMsg);
+        scrollChatToBottom();
         
         try {
           const response = await fetch(`${baseUrl}/api/chat/get_answer_for_text_query/`, {
@@ -1030,13 +1087,11 @@
               query: message,
             }),
           });
-
           const data = await response.json();
           
           const loading = document.getElementById("loadingMsg");
           if (loading) loading.remove();
           loadingIcon.classList.add("hidden");
-          
           if (data.response) {
             addToChatWindow("bot", data.response);
           } else {
@@ -1050,7 +1105,6 @@
           addToChatWindow("bot", "Connection error. Please try again.");
         }
       }
-
 
       window.addEventListener("load", () => {
         document.getElementById("emailInput").focus();
@@ -1066,463 +1120,247 @@
           const menu = document.getElementById('optionsMenu');
           const plusButton = document.querySelector('.plus-btn');
     
-          // Check if menu is open
-          if (! menu.classList.contains('hidden')) {
-              // Check if click is outside menu AND not on the plus button
+          if (!menu.classList.contains('hidden')) {
               const isClickInsideMenu = menu.contains(event.target);
-              const isClickOnPlusButton = plusButton.contains(event.target);
+              const isClickOnPlusButton = plusButton && plusButton.contains(event.target);
         
-              if (!isClickInsideMenu && ! isClickOnPlusButton) {
-                  // Close the menu
+              if (!isClickInsideMenu && !isClickOnPlusButton) {
                   menu.classList.add('hidden');
-                  console.log('📍 Menu closed by clicking outside');
               }
           }
       });
-
-      // ✅ Prevent menu from closing when clicking inside it
+      
       document.getElementById('optionsMenu').addEventListener('click', function(event) {
           event.stopPropagation();
       });
 
-      // ==========================================
-      // VOICE INPUT with LIVE TRANSCRIPTION IN INPUT BAR
-      // ==========================================
+    // ==========================================
+    // VOICE INPUT (Fixed Stream Handling)
+    // ==========================================
 
-      let mediaRecorder = null;
-      let audioChunks = [];
-      let isRecording = false;
-      let silenceDetectionTimer = null;
-      let audioContext = null;
-      let analyser = null;
-      let silenceThreshold = -45; // dB threshold for silence
-      let silenceDuration = 1000; // Stop after 1 second of silence
-      let recognition=null;
-      let liveTranscriptText='';
-
-      async function toggleVoiceInput() {
-          const micButton = document.querySelector('.mic-btn');
-          const micIcon = micButton.querySelector('i');
-          const userInput=document.getElementById('userInput');
-
-          if (!isRecording) {
-              // Start recording
-              try {
-                  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            
-                  // Setup audio context for silence detection
-                  audioContext = new (window.AudioContext || window.webkitAudioContext)();
-                  analyser = audioContext.createAnalyser();
-                  const source = audioContext.createMediaStreamSource(stream);
-                  source.connect(analyser);
-                  analyser.fftSize = 2048;
-            
-                  mediaRecorder = new MediaRecorder(stream);
-                  audioChunks = [];
-            
-                  mediaRecorder.ondataavailable = (event) => {
-                      audioChunks.push(event.data);
-                  };
-            
-                  mediaRecorder.onstop = async () => {
-                      const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
-                      
-                      // Stop all tracks and cleanup
-                      if (recognition) {
-                          recognition.stop();
-                          recognition = null;
-                      }
-
-                      // Keep the final live transcript in the input
-                      await transcribeAudio(audioBlob);
-
-                      
-                      // Stop all tracks and cleanup
-                      stream.getTracks().forEach(track => track.stop());
-                      if (audioContext) {
-                          audioContext.close();
-                          audioContext = null;
-                      }
-                  };
-            
-                  mediaRecorder.start();
-                  isRecording = true;
-                  liveTranscriptText='';
-
-                  // Update UI
-                  micButton.classList.add('recording');
-                  micButton.style.background = '#ff4444';
-                  micIcon. classList.remove('fa-microphone');
-                  micIcon.classList.add('fa-stop');
-                  micButton. title = '🎤 Recording...';
-
-                  // Update input placeholder
-                  userInput.placeholder = '🎤 Listening...';
-                  userInput.value = '';
-            
-                  console.log('🎤 Recording started...');
-            
-                  //Start live transcription
-                  startLiveTranscription();
-
-                  // Start silence detection
-                  detectSilence();
-            
-              } catch (error) {
-                  console.error('Microphone access error:', error);
-                  alert('Could not access microphone. Please allow microphone permissions.');
-              }
-          } else {
-              // Manual stop
-              stopRecording();
-          }
-      }
-
-      function startLiveTranscription() {
-          const userInput=document.getElementById('userInput');
-
-          // Use Web Speech API for live transcription
-          if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
-              const SpeechRecognition = window. SpeechRecognition || window.webkitSpeechRecognition;
-              recognition = new SpeechRecognition();
+    async function toggleVoiceInput() {
+        const micButton = document.querySelector('.mic-btn');
+        const micIcon = micButton.querySelector('i');
+        const userInput = document.getElementById('userInput');
+        const plusButton = document.querySelector('.plus-btn');
         
-              recognition.continuous = true;
-              recognition.interimResults = true;
-              recognition.maxAlternatives=5;
+        // Local scoped variable for transcription results
+        let finalTranscript = '';
 
-              recognition.lang = 'en-US';
-
-              recognition.onstart = () => {
-                  console.log('🎤 Live transcription started with enhanced settings');
-              };
-
-              recognition.onresult = (event) => {
-                  let interimTranscript = '';
-                  let finalTranscript = '';
-            
-                  for (let i = event.resultIndex; i < event. results.length; i++) {
-                      const result = event.results[i];
-                
-                      // Log alternatives for debugging
-                      if (result. length > 1) {
-                          console.log('Alternatives:', Array.from(result).map(alt => alt.transcript));
-                      }
-
-                      const transcript = event.results[i][0].transcript;
-                      if (event.results[i].isFinal) {
-                          finalTranscript += transcript + ' ';
-                          console.log('Final: "${transcript}" {confidence: ${result[0].confidence})');
-                      } else {
-                          interimTranscript += transcript;
-                      }
-                  }
-            
-                  // Update live transcript
-                  liveTranscriptText = finalTranscript;
-        
-                  // Show in input bar
-                  if (userInput) {
-                      const displayText = (finalTranscript + interimTranscript).trim();
-                      if (displayText) {
-                          userInput.value = displayText;
-                          userInput.style.color = interimTranscript ? 'rgba(255,255,255,0.6)' : '#ffffff';
-                      }
-                  }
-              };
-        
-              recognition.onerror = (event) => {
-                  console.error('Live transcription error:', event.error);
-            
-                  if (event.error === 'no-speech') {
-                      console.log('No speech detected - trying again...');
-                      // Auto-restart on no-speech
-                      if (isRecording) {
-                          try {
-                              recognition.start();
-                          } catch (e) {
-                              console.log('Could not restart recognition');
-                          }
-                      }
-                  } else if (event.error === 'audio-capture') {
-                      console. log('Microphone issue detected');
-                  }
-              };
-        
-              recognition.onend = () => {
-                  const userInput = document.getElementById('userInput');
-                  if (userInput) {
-                  
-                      // Reset text color when recognition ends
-                      userInput.style.color = '#ffffff';
-                  }
-
-                  if (isRecording) {
-                      try {
-                          recognition.start();
-                          console.log('🔄 Restarted live transcription');
-                    } catch (e) {
-                        console. log('Recognition ended normally');
-                    }
-                }
-            };
-    
+        if (!isRecording) {
             try {
-                recognition.start();
-                console.log('🎤 Live transcription started');
-            } catch (e) {
-                console. log('Could not start live transcription:', e);
-            }          
+                micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                
+                // UI updates
+                isRecording = true;
+                micButton.classList.add('recording');
+                micButton.style.background = '#ff4444';
+                micIcon.classList.remove('fa-microphone');
+                micIcon.classList.add('fa-stop');
+                micButton.title = 'Stop Recording';
+                userInput.placeholder = 'Listening...';
+                if(plusButton) plusButton.disabled = true;
+                
+                // Web Speech API
+                if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+                    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                    recognition = new SpeechRecognition();
+                    recognition.continuous = true;
+                    recognition.interimResults = true;
+                    recognition.lang = 'en-US';
+
+                    recognition.onresult = (event) => {
+                        let interimTranscript = '';
+                        let currentFinal = '';
+                        for (let i = event.resultIndex; i < event.results.length; i++) {
+                            const result = event.results[i];
+                            if (result.isFinal) {
+                                currentFinal += result[0].transcript;
+                            } else {
+                                interimTranscript += result[0].transcript;
+                            }
+                        }
+                        
+                        // Accumulate final transcript
+                        finalTranscript += currentFinal;
+                        
+                        // Display
+                        if (userInput) {
+                            userInput.value = finalTranscript + interimTranscript;
+                        }
+                    };
+                    
+                    recognition.start();
+                }
+
+                // MediaRecorder for explicit stop handling
+                mediaRecorder = new MediaRecorder(micStream);
+                
+                mediaRecorder.onstop = () => {
+                    // Cleanup logic
+                    if (recognition) {
+                        recognition.stop();
+                    }
+
+                    // Stop the stream tracks properly
+                    if (micStream) {
+                        micStream.getTracks().forEach(track => track.stop());
+                        micStream = null;
+                    }
+
+                    // Reset UI
+                    isRecording = false;
+                    micButton.classList.remove('recording');
+                    micButton.style.background = '';
+                    micIcon.classList.remove('fa-stop');
+                    micIcon.classList.add('fa-microphone');
+                    micButton.title = 'Voice Input';
+                    userInput.placeholder = 'Ask about symptoms, remedies...';
+                    if(plusButton) plusButton.disabled = false;
+                    
+                    // Auto-send if we have text
+                    if (finalTranscript.trim().length > 0) {
+                         sendMessage();
+                    }
+                };
+                
+                mediaRecorder.start();
+
+            } catch (error) {
+                console.error('Microphone error:', error);
+                alert('Could not access microphone.');
+            }
         } else {
-            console.log('Live transcription not supported in this browser');
+            // Stop recording
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+            }
         }
     }
 
+    // ==========================================
+    // TEXT-TO-SPEECH (Speaker Button)
+    // ==========================================
 
-      function detectSilence() {
-          if (!isRecording || !analyser) return;
-    
-          const bufferLength = analyser.frequencyBinCount;
-          const dataArray = new Uint8Array(bufferLength);
-          analyser.getByteFrequencyData(dataArray);
-    
-          // Calculate average volume
-          let sum = 0;
-          for (let i = 0; i < bufferLength; i++) {
-              sum += dataArray[i];
-          }
-          const average = sum / bufferLength;
-    
-          // Convert to dB
-          const volume = 20 * Math.log10(average / 255);
-    
-          // Check if speaking or silent
-          if (volume > silenceThreshold) {
-              // Speaking detected - reset timer
-              if (silenceDetectionTimer) {
-                  clearTimeout(silenceDetectionTimer);
-                  silenceDetectionTimer = null;
-              }
-          } else {
-              // Silence detected
-              if (!silenceDetectionTimer) {
-                  silenceDetectionTimer = setTimeout(() => {
-                      console.log('⏹️ Auto-stopping due to silence');
-                      stopRecording();
-                  }, silenceDuration);
-              }
-          }
-    
-          // Continue monitoring
-          if (isRecording) {
-              requestAnimationFrame(detectSilence);
-          }
-      }
+    async function toggleSpeech(text, button) {
+        if (isSpeaking && currentSpeakerBtn === button) {
+            stopSpeech();
+            return;
+        }
+        if (isSpeaking) stopSpeech();
+        await speakText(text, button);
+    }
 
-      function stopRecording() {
-          if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-              mediaRecorder.stop();
-              isRecording = false;
-        
-              // Clear silence timer
-              if (silenceDetectionTimer) {
-                  clearTimeout(silenceDetectionTimer);
-                  silenceDetectionTimer = null;
-              }
-        
-              // Update UI
-              const micButton = document.querySelector('.mic-btn');
-              const micIcon = micButton.querySelector('i');
-              const userInput = document.getElementById('userInput');
-        
-              micButton.classList.remove('recording');
-              micButton.style.background = '';
-              micIcon.classList.remove('fa-stop');
-              micIcon.classList.add('fa-microphone');
-              micButton.title = 'Click to speak';
+    function stopSpeech() {
+        if (currentAudio) {
+            currentAudio.pause();
+            currentAudio = null;
+        }
+        if (window.speechSynthesis) window.speechSynthesis.cancel();
+        if (currentSpeakerBtn) {
+            currentSpeakerBtn.innerHTML = '<i class="fas fa-volume-up"></i>';
+            currentSpeakerBtn.classList.remove('speaking');
+            currentSpeakerBtn.title = "Listen to response";
+        }
+        isSpeaking = false;
+        currentSpeakerBtn = null;
+    }
 
-              // Reset input placeholder and color
-              userInput.placeholder = 'Ask about symptoms, remedies, or health concerns...';
-              userInput.style.color = '#ffffff';
+    async function speakText(text, button) {
+        // Clean markdown and emojis for speech
+        const cleanText = text
+            .replace(/#{1,6}\s/g, '')
+            .replace(/\*\*([^*]+)\*\*/g, '$1')
+            .replace(/\*([^*]+)\*/g, '$1')
+            .replace(/`([^`]+)`/g, '$1')
+            .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+            .replace(/\|/g, ', ')
+            .replace(/---+/g, '')
+            .replace(/-\s/g, ', ')
+            .replace(/\n+/g, '. ')
+            .replace(/[🔬📋🏥📊🔍💊⚠️✅❌🟢🟡🔴👤🎯📚🧠💪🥗🩺📌📈❓🚨⚡🌿⏰💧📅🔗👋]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .substring(0, 3000); // Truncate to avoid issues
         
-              console.log('🎤 Recording stopped');
-          }
-      }
-
-      async function transcribeAudio(audioBlob) {
-          const userInput = document.getElementById('userInput');
-
-          try {
-              console.log('📤 Sending audio to ServVia AI...');
+        if (!cleanText) return;
         
-              // Show processing state in input
-              userInput.value = '🔄 Processing...';
-              userInput.style.color = 'rgba(255,255,255,0.6)';
-
+        button.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+        button.title = "Loading...";
+        currentSpeakerBtn = button;
         
-              // Convert audio blob to base64
-              const reader = new FileReader();
-              reader.readAsDataURL(audioBlob);
-        
-              reader.onloadend = async function() {
-                  const base64Audio = reader.result;
+        try {
+            const response = await fetch(`${baseUrl}/api/chat/synthesise_audio/`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email_id: userEmail, text: cleanText })
+            });
+            const data = await response.json();
             
-                  // Get user's language preference (default to English)
-                  const language = localStorage.getItem('userLanguage') || 'en';
-            
-                  // Send to backend
-                  const response = await fetch(`${baseUrl}/api/chat/transcribe_audio/`, {
-                      method: 'POST',
-                      headers: {
-                          'Content-Type': 'application/json',
-                      },
-                      body: JSON.stringify({
-                          audio: base64Audio,
-                          language: language
-                      })
-                  });
-            
-                  const result = await response.json();
-           
-                  if (result.success && result.heard_input_query) {
-                      console.log('✅ Final Transcription:', result.heard_input_query);
-                      console.log(`📊 Confidence: ${result.confidence_score}%`);
+            if (data.audio && !data.error) {
+                const audioData = atob(data.audio);
+                const arrayBuffer = new ArrayBuffer(audioData.length);
+                const view = new Uint8Array(arrayBuffer);
+                for (let i = 0; i < audioData.length; i++) view[i] = audioData.charCodeAt(i);
                 
-                      // Display final transcribed text in input
-                      userInput.value = result.heard_input_query;
-                      userInput.style.color = '#ffffff';
+                const audioBlob = new Blob([arrayBuffer], { type: 'audio/ogg' });
+                currentAudio = new Audio(URL.createObjectURL(audioBlob));
+                isSpeaking = true;
                 
-                      // Show send button
-                      document.getElementById('sendButton').classList.add('active');
+                button.innerHTML = '<i class="fas fa-stop"></i>';
+                button.classList.add('speaking');
+                button.title = "Stop speaking";
                 
-                      // Show a subtle success indicator
-                      userInput.style.borderColor = 'rgba(34, 197, 94, 0.5)';
-                      setTimeout(() => {
-                          userInput.style.borderColor = '';
-                      }, 1000);
-                
-                      // Automatically send the message
-                      await sendMessage();
-                
-                  } else {
-                      console.error('❌ Transcription failed:', result.error || result);
-                      userInput.value = '';
-                      userInput.style.color = '#ffffff';
-                      userInput.placeholder = '❌ Could not understand.  Try again? ';
-                
-                      // Show error in chat
-                      addToChatWindow('bot', '❌ Could not understand audio. Please try speaking more clearly.');
-                  }
-              };
-        
-          } catch (error) {
-              console.error('Transcription error:', error);
-              userInput.value = '';
-              userInput.style.color = '#ffffff';
-              userInput.placeholder = '❌ Error processing audio';
-              addToChatWindow('bot', '❌ Error processing audio. Please try again.');
-          }
-      }
-          
-          // Add CSS for recording animation
-          const recordingStyle = document.createElement('style');
-          recordingStyle.textContent = `
-              .mic-btn.recording {
-                background: #ff4444 !important;
-                animation: pulse 1.5s infinite;
-              }
-    
-              @keyframes pulse {
-                  0%, 100% {
-                      transform: scale(1);
-                      box-shadow: 0 0 0 0 rgba(255, 68, 68, 0.7);
-                  }
-                  50% {
-                      transform: scale(1.05);
-                      box-shadow: 0 0 0 10px rgba(255, 68, 68, 0);
-                  }
-              }
-          `;
-          document.head.appendChild(recordingStyle);
+                currentAudio.onended = () => stopSpeech();
+                currentAudio.onerror = () => { stopSpeech(); useBrowserTTS(cleanText, button); };
+                await currentAudio.play();
+            } else {
+                throw new Error('No audio');
+            }
+        } catch (error) {
+            console.error('TTS error:', error);
+            useBrowserTTS(cleanText, button);
+        }
+    }
 
-
-      // ==========================================
-      // TEXT-TO-SPEECH (Audio Playback)
-      // ==========================================
-
-      async function playBotResponse(text, language = 'en') {
-          try {
-              console.log('🔊 Generating audio response...');
-        
-              const response = await fetch(`${baseUrl}/api/chat/synthesise_audio/`, {
-                  method: 'POST',
-                  headers:  {
-                      'Content-Type':  'application/json',
-                  },
-                  body: JSON.stringify({
-                      email_id: userMailId,
-                      text: text,
-                      language: language
-                  })
-              });
-        
-              const result = await response.json();
-        
-              if (result.success && result.audio) {
-                  // Convert base64 to audio blob
-                  const audioData = atob(result.audio);
-                  const arrayBuffer = new ArrayBuffer(audioData.length);
-                  const view = new Uint8Array(arrayBuffer);
-            
-                  for (let i = 0; i < audioData.length; i++) {
-                      view[i] = audioData.charCodeAt(i);
-                  }
-            
-                  const audioBlob = new Blob([arrayBuffer], { type: 'audio/mp3' });
-                  const audioUrl = URL.createObjectURL(audioBlob);
-            
-                  // Play audio
-                  const audio = new Audio(audioUrl);
-                  audio.play();
-            
-                  console.log('✅ Playing audio response');
-            
-              } else {
-                  console.error('❌ TTS failed:', result.error);
-              }
-        
-          } catch (error) {
-              console.error('TTS error:', error);
-          }
-      }
-
-      // Optional: Add speaker button to play responses
-      function addSpeakerButton(messageElement, text) {
-          const speakerBtn = document.createElement('button');
-          speakerBtn.className = 'speaker-button';
-          speakerBtn. innerHTML = '<i class="fas fa-volume-up"></i>';
-          speakerBtn.title = 'Listen to response';
-          speakerBtn. onclick = () => playBotResponse(text);
-    
-          messageElement.appendChild(speakerBtn);
-      }
+    function useBrowserTTS(text, button) {
+        if (!('speechSynthesis' in window)) {
+            button.innerHTML = '<i class="fas fa-volume-up"></i>';
+            button.classList.remove('speaking');
+            return;
+        }
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text.substring(0, 1000));
+        utterance.lang = 'en-IN';
+        utterance.rate = 0.9;
+        utterance.onstart = () => {
+            isSpeaking = true;
+            currentSpeakerBtn = button;
+            button.innerHTML = '<i class="fas fa-stop"></i>';
+            button.classList.add('speaking');
+        };
+        utterance.onend = () => stopSpeech();
+        utterance.onerror = () => stopSpeech();
+        window.speechSynthesis.speak(utterance);
+    }
 
 
       // Show/hide send button based on input
       const userInput = document.getElementById('userInput');
-      const sendButton = document. getElementById('sendButton');
+      const sendButton = document.getElementById('sendButton');
 
       userInput.addEventListener('input', function() {
-        if (this.value.trim(). length > 0) {
+        if (this.value.trim().length > 0) {
           sendButton.classList.add('active');
         } else {
           sendButton.classList.remove('active');
         }
       });
-
+      
       // Direct file upload functions
       let selectedSkinImage = null;
       let selectedLabReport = null;
-
+      
       function triggerSkinImageUpload(event) {
         if (event) event.stopPropagation();
         document.getElementById('hiddenSkinInput').click();
@@ -1536,28 +1374,21 @@
         document.getElementById('optionsMenu').classList.add('hidden');
       }
 
-      function triggerSkinImageUpload(event) {
-        if (event) event. stopPropagation();
-        document.getElementById('hiddenSkinInput').click();
-        document. getElementById('optionsMenu').classList. add('hidden');
-      }
-
-      // Camera functions for Lab Report
       function triggerLabCamera(event) {
         if (event) event.stopPropagation();
-        document. getElementById('hiddenLabInputCamera'). click();
+        document.getElementById('hiddenLabInputCamera').click();
         document.getElementById('optionsMenu').classList.add('hidden');
       }
 
       function triggerLabReportUpload(event) {
-        if (event) event.  stopPropagation();
+        if (event) event.stopPropagation();
         document.getElementById('hiddenLabInput').click();
         document.getElementById('optionsMenu').classList.add('hidden');
       }
 
       function handleDirectSkinUpload(event) {
         const file = event.target.files[0];
-        if (! file) return;
+        if (!file) return;
   
         if (file.size > 5 * 1024 * 1024) {
           alert('File size must be less than 5MB');
@@ -1582,34 +1413,31 @@
           scrollChatToBottom();
           analyzeSkinImageDirect();
         };
-        reader. readAsDataURL(file);
+        reader.readAsDataURL(file);
         event.target.value = '';
       }
 
       function handleDirectLabUpload(event) {
-        const files = event.target.files; // Changed from files[0] to files
-        if (! files || files.length === 0) return;
-
-        // Validate each file
+        const files = event.target.files;
+        if (!files || files.length === 0) return;
+        
         for (let file of files) {
           if (file.size > 10 * 1024 * 1024) {
-            alert(`File ${file.name} is too large.  Maximum size is 10MB`);
+            alert(`File ${file.name} is too large. Maximum size is 10MB`);
             return;
           }
         }
 
-        selectedLabReport = Array.from(files); // Store as array
+        selectedLabReport = Array.from(files);
 
-        // Show preview for all uploaded files
         let filePreviewHTML = `
         <div class="message user-message">
           <div class="message-content">
             <div style="text-align: center;">
               <i class="fas fa-file-medical" style="font-size: 3rem; color: #dc2626; margin-bottom: 0.5rem;"></i>
-              <p>📄 Uploaded ${files.length} file${files.length > 1 ?  's' : ''}:</p>
-              <ul style="list-style: none; padding: 0; margin-top: 0. 5rem;">
+              <p>📄 Uploaded ${files.length} file${files.length > 1 ? 's' : ''}:</p>
+              <ul style="list-style: none; padding: 0; margin-top: 0.5rem;">
         `;
-  
         for (let file of files) {
           const icon = file.type.includes('pdf') ? 'fa-file-pdf' : 'fa-image';
           filePreviewHTML += `<li><i class="fas ${icon}"></i> ${file.name}</li>`;
@@ -1621,7 +1449,6 @@
             </div>
           </div>
         `;
-  
         document.getElementById('chatScreen').insertAdjacentHTML('beforeend', filePreviewHTML);
         scrollChatToBottom();
         analyzeLabReportDirect();
@@ -1630,111 +1457,113 @@
 
       async function analyzeSkinImageDirect() {
         if (!selectedSkinImage) return;
-
         const formData = new FormData();
-        formData. append('email_id', userEmail);
+        formData.append('email_id', userEmail);
         formData.append('image', selectedSkinImage);
 
-        // Add analyzing message with unique ID
         const chatScreen = document.getElementById("chatScreen");
         const analyzingMsg = document.createElement("div");
         analyzingMsg.className = "message bot-message";
         analyzingMsg.id = "analyzingSkinMsg";
-        analyzingMsg.innerHTML = '<div class="message-content">🔍 Analyzing your skin image...</div>';
-        chatScreen. appendChild(analyzingMsg);
+        analyzingMsg.innerHTML = `<div class="message-content">
+          <div style="display: flex; align-items: center; gap: 1rem;">
+              <i class="fas fa-spinner fa-spin" style="font-size: 1.5rem; color: #dc2626;"></i>
+              <div>
+                  <strong>🔬 Analyzing skin image...</strong>
+                  <p style="margin: 0.5rem 0 0 0; font-size: 0.9rem; color: rgba(255,255,255,0.6);">
+                      Detecting condition, validating with Trust Engine...
+                  </p>
+              </div>
+          </div>
+      </div>`;
+        chatScreen.appendChild(analyzingMsg);
         scrollChatToBottom();
 
         const loadingIcon = document.getElementById("loadingIcon");
         loadingIcon.classList.remove("hidden");
 
         try {
-          const response = await fetch(`${baseUrl}/api/skin-analysis/analyze/`, {
-            method: 'POST',
-            body: formData
+          const response = await fetch(`${baseUrl}/api/skin/analyze/`, {
+              method: 'POST',
+              body: formData
           });
-
           const data = await response.json();
-    
-          // Remove analyzing message
-          const analyzing = document.getElementById("analyzingSkinMsg");
-          if (analyzing) analyzing.remove();
-    
+          document.getElementById("analyzingSkinMsg")?.remove();
           loadingIcon.classList.add("hidden");
 
           if (data.success) {
-            const result = `### 🔬 Skin Analysis Results\n\n` +
-                           `**Disease:** ${data.diagnosis}\n\n` +
-                           `**Confidence:** ${data.confidence}%\n\n` +
-                           `**Recommendations:**\n${data.recommendations}\n\n` +
-                           `⚠️ **Important:** This is an AI-assisted analysis. Please consult a dermatologist for professional medical advice.`;
-      
-            addToChatWindow("bot", result);
+              addToChatWindow("bot", data.recommendations);
           } else {
-            addToChatWindow("bot", `❌ Error: ${data. error}`);
+              addToChatWindow("bot", `❌ Error: ${data.error}\n\n${data.suggestion || ''}`);
           }
         } catch (error) {
           console.error('Error:', error);
-          const analyzing = document.getElementById("analyzingSkinMsg");
-          if (analyzing) analyzing.remove();
+          document.getElementById("analyzingSkinMsg")?.remove();
           loadingIcon.classList.add("hidden");
           addToChatWindow("bot", "Connection error. Please try again.");
         }
-  
+
         selectedSkinImage = null;
       }
 
-      async function analyzeLabReportDirect() {
-        if (! selectedLabReport || selectedLabReport.length === 0) return;
 
+      async function analyzeLabReportDirect() {
+        if (!selectedLabReport || selectedLabReport.length === 0) return;
         const formData = new FormData();
         formData.append('email_id', userEmail);
-  
-        // Append all files
+
         for (let file of selectedLabReport) {
           formData.append('report', file);
         }
 
-        // Add analyzing message
         const chatScreen = document.getElementById("chatScreen");
-        const analyzingMsg = document. createElement("div");
+        const analyzingMsg = document.createElement("div");
         analyzingMsg.className = "message bot-message";
-        analyzingMsg. id = "analyzingLabMsg";
-        analyzingMsg.innerHTML = `<div class="message-content">📊 Analyzing ${selectedLabReport.length} lab report page${selectedLabReport.length > 1 ? 's' : ''}...</div>`;
+        analyzingMsg.id = "analyzingLabMsg";
+        analyzingMsg.innerHTML = `<div class="message-content">
+          <div style="display: flex; align-items: center; gap: 1rem;">
+              <i class="fas fa-spinner fa-spin" style="font-size: 1.5rem; color: #dc2626;"></i>
+              <div>
+                  <strong>📊 Analyzing ${selectedLabReport.length} lab report page${selectedLabReport.length > 1 ? 's' : ''}...</strong>
+                  <p style="margin: 0.5rem 0 0 0; font-size: 0.9rem; color: rgba(255,255,255,0.6);">
+                      Extracting values, checking reference ranges, generating detailed analysis...
+                  </p>
+              </div>
+          </div>
+        </div>`;
         chatScreen.appendChild(analyzingMsg);
         scrollChatToBottom();
 
-        const loadingIcon = document. getElementById("loadingIcon");
+        const loadingIcon = document.getElementById("loadingIcon");
         loadingIcon.classList.remove("hidden");
-
         try {
           const response = await fetch(`${baseUrl}/api/lab-report/analyze/`, {
             method: 'POST',
             body: formData
           });
-
           const data = await response.json();
 
-          // Remove analyzing message
           const analyzing = document.getElementById("analyzingLabMsg");
           if (analyzing) analyzing.remove();
-
           loadingIcon.classList.add("hidden");
-
           if (data.success) {
-            const result = `### 📋 Lab Report Analysis\n\n` +
-                           `**Pages Processed:** ${data.pages_processed || selectedLabReport.length}\n\n` +
-                           `${data.summary}\n\n` +
-                           `⚠️ **Important:** This is an AI-assisted summary. Please consult your healthcare provider for medical interpretation.`;
+            // Use the detailed formatted_summary from backend
+            let result = data.summary || data.formatted_summary;
+            
+            // Add disclaimer if not already present
+            if (result && !result.includes('Medical Disclaimer')) {
+                result += `\n\n---\n\n⚠️ **Important Medical Disclaimer:** This AI-generated analysis is for educational purposes only. Always consult with your healthcare provider for proper medical interpretation and treatment decisions.`;
+            }
 
             addToChatWindow("bot", result);
           } else {
-            addToChatWindow("bot", `❌ Error: ${data. error}`);
+            addToChatWindow("bot", `❌ Error: ${data.error}`);
           }
         } catch (error) {
           console.error('Error:', error);
           const analyzing = document.getElementById("analyzingLabMsg");
           if (analyzing) analyzing.remove();
-          loadingIcon.classList. add("hidden");
+          loadingIcon.classList.add("hidden");
           addToChatWindow("bot", "Connection error. Please try again.");
         }
 
@@ -1744,9 +1573,9 @@
       function scrollChatToBottom() {
           const chatContainer = document.getElementById('chat');
           setTimeout(() => {
-            chatContainer. scrollTop = chatContainer.scrollHeight;
+            chatContainer.scrollTop = chatContainer.scrollHeight;
           }, 100);
-        }
+      }
     
     </script>    
 </body>
