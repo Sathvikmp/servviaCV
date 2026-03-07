@@ -1,288 +1,238 @@
 """
 Language Translation Service for ServVIA
-Current Date and Time (UTC): 2025-11-24 13:53:13
-Current User: lil-choco
-
-Features:
-- Automatic language detection
-- Translation to/from English
-- Kannada medical dictionary for better accuracy
-- Google Cloud Translation API integration
+Uses Groq LLM for translation and language detection (no Google credentials needed).
 """
 import os
 import asyncio
-from google.cloud import translate_v2 as translate
-from google.oauth2 import service_account
-from django.conf import settings
+import logging
+from dotenv import load_dotenv
+load_dotenv()
 
-# Constants
-BASE_DIR = settings.BASE_DIR
+logger = logging.getLogger(__name__)
 
+# Language code constants
 class Constants:
-    """Language code constants for translation service"""
     LANGUAGE_SHORT_CODE_ENG = 'en'
-    LANGUAGE_SHORT_CODE_NATIVE = 'en'  # Default to English
+    LANGUAGE_SHORT_CODE_NATIVE = 'en'
     LANGUAGE_CODE_ENGLISH = 'en'
     LANGUAGE_CODE_KANNADA = 'kn'
     LANGUAGE_CODE_HINDI = 'hi'
     LANGUAGE_CODE_TAMIL = 'ta'
     LANGUAGE_CODE_TELUGU = 'te'
 
-# Google Cloud credentials
-try:
-    from django.conf import settings
-    
-    # ✅ CORRECTED PATH: Use settings or fallback to direct path
-    gcp_cred_path = getattr(settings, 'GCP_TRANSLATION_CREDENTIALS_PATH', 
-                            r"C:\Users\cools\Downloads\servvia-google-credentials.json")
-    
-    if os.path.exists(gcp_cred_path):
-        credentials = service_account.Credentials.from_service_account_file(gcp_cred_path)
-        print(f"✅ GCP Translation credentials loaded: {gcp_cred_path}")
-    else:
-        print(f"⚠️ GCP credentials file not found at: {gcp_cred_path}")
-        credentials = None
-        
-except Exception as e:
-    print(f"⚠️ Could not load GCP credentials: {e}")
-    credentials = None
+# Language name mapping for prompts
+LANGUAGE_NAMES = {
+    'en': 'English', 'hi': 'Hindi', 'kn': 'Kannada', 'ta': 'Tamil',
+    'te': 'Telugu', 'ml': 'Malayalam', 'bn': 'Bengali', 'gu': 'Gujarati',
+    'mr': 'Marathi', 'pa': 'Punjabi', 'ur': 'Urdu', 'fr': 'French',
+    'es': 'Spanish', 'de': 'German', 'zh': 'Chinese', 'ar': 'Arabic',
+    'sw': 'Swahili',
+}
 
-
-# ✅ Kannada medical dictionary for common health terms
+# Kannada medical dictionary for common health terms (keep for fast local matching)
 KANNADA_MEDICAL = {
-    # Fever
     "nange jwara ide": "I have fever",
     "jwara idhe": "have fever",
-    "nange jwara edhe":"I have fever",
+    "nange jwara edhe": "I have fever",
     "jwara": "fever",
     "jvara": "fever",
     "kaichi": "fever",
-    
-    # Pain
-    "novu ide" : "have pain",
+    "novu ide": "have pain",
     "novu": "pain",
     "tala novu": "headache",
     "hotte novu": "stomach ache",
     "kaalu novu": "leg pain",
-    
-    # Cough/Cold
     "nanige kemmu ide": "I have cough",
     "nange kemmu ide": "I have cough",
     "kemmu ide": "have cough",
     "kemmu": "cough",
     "mosaru": "cold",
     "sali": "cough",
-    
-    # Common phrases
     "nange": "I have",
     "nanage": "I have",
-    "nanige":"I have",
-    "enu maadali" : "what to do",
+    "nanige": "I have",
+    "enu maadali": "what to do",
     "upachara": "treatment",
     "aushadha": "medicine",
-    
-    # Body parts
     "tala": "head",
     "tale": "head",
     "hotte": "stomach",
-    "otte":"stomach",
+    "otte": "stomach",
     "kaalu": "leg",
     "kai": "hand",
     "bennu": "back",
-    
-    # Symptoms
     "vanthi": "vomiting",
     "hakki": "vomit",
     "loose motion": "loose motion",
-    "khushi": "happy",  # Sometimes used in context
 }
+
+# Initialize Groq client
+groq_translation_client = None
+TRANSLATION_MODEL = "llama-3.3-70b-versatile"
+
+try:
+    from openai import OpenAI
+    _api_key = os.environ.get("GROQ_API_KEY") or os.environ.get("OPENAI_API_KEY")
+    _base_url = os.environ.get("OPENAI_BASE_URL", "https://api.groq.com/openai/v1")
+    if _api_key:
+        groq_translation_client = OpenAI(api_key=_api_key, base_url=_base_url)
+        logger.info(f"✅ Groq translation client initialized (model: {TRANSLATION_MODEL})")
+    else:
+        logger.warning("⚠️ No API key for translation — text will be passed through untranslated")
+except Exception as e:
+    logger.warning(f"⚠️ Translation client init failed: {e}")
 
 
 def check_kannada_medical(text: str) -> str:
-    """
-    Check if text contains Kannada medical terms and translate
-    Enhanced with better matching
-    
-    Args:
-        text: Input text to check
-        
-    Returns:
-        English translation if found, None otherwise
-    """
+    """Check if text contains Kannada medical terms and return English translation."""
     text_lower = text.lower().strip()
-    
-    # Direct match
     if text_lower in KANNADA_MEDICAL:
         translation = KANNADA_MEDICAL[text_lower]
-        print(f"✅ Direct match: '{text}' → '{translation}'")
+        logger.info(f"✅ Kannada dict match: '{text}' → '{translation}'")
         return translation
-    
-    # Partial match - check if text contains any key
     for kannada, english in KANNADA_MEDICAL.items():
         if kannada in text_lower:
-            # Build translated sentence
-            translated_parts = []
-            for word in text_lower.split():
-                if word in KANNADA_MEDICAL:
-                    translated_parts.append(KANNADA_MEDICAL[word])
-                else:
-                    translated_parts.append(word)
-            
+            translated_parts = [KANNADA_MEDICAL.get(word, word) for word in text_lower.split()]
             translation = ' '.join(translated_parts)
-            print(f"✅ Partial match: '{text}' → '{translation}'")
+            logger.info(f"✅ Kannada partial match: '{text}' → '{translation}'")
             return translation
-    
     return None
 
 
-async def a_translate_to_english(text: str) -> str:
-    """
-    Translate text to English using Google Cloud Translation
-    
-    Args:
-        text: Text to translate
-        
-    Returns:
-        Translated English text
-    """
-    if not credentials:
-        return text
-        
-    translate_client = translate.Client(credentials=credentials)
-    
-    # Add healthcare context hint for better translation
-    translation = await asyncio.to_thread(
-        translate_client.translate,
-        text,
-        target_language=Constants.LANGUAGE_SHORT_CODE_ENG,
-        format_="text",
-        model="nmt"  # Use Neural Machine Translation for better accuracy
+def _call_groq_sync(messages: list, max_tokens: int = 200) -> str:
+    """Synchronous Groq call — wrapped in asyncio.to_thread for async use."""
+    response = groq_translation_client.chat.completions.create(
+        model=TRANSLATION_MODEL,
+        messages=messages,
+        max_tokens=max_tokens,
+        temperature=0.1,  # Low temperature for consistent translations
     )
-    return translation["translatedText"]
+    return response.choices[0].message.content.strip()
+
+
+async def _detect_language(text: str) -> str:
+    """Detect language of text using Groq. Returns ISO 639-1 code e.g. 'en', 'hi', 'kn'."""
+    if not groq_translation_client:
+        return "en"
+    # If text is clearly ASCII/English, skip the API call
+    if text.isascii() and len(text) > 3:
+        return "en"
+    try:
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are a language detection expert. "
+                    "Respond with ONLY the ISO 639-1 two-letter language code (e.g. 'en', 'hi', 'kn', 'ta', 'te', 'ml'). "
+                    "No explanation, no punctuation, just the two-letter code."
+                )
+            },
+            {
+                "role": "user",
+                "content": f"What language is this text written in?\n\nText: {text[:200]}"
+            }
+        ]
+        result = await asyncio.to_thread(_call_groq_sync, messages, 10)
+        # Extract just the language code (first 2 chars, lowercase)
+        lang_code = result.strip().lower()[:2]
+        if len(lang_code) == 2 and lang_code.isalpha():
+            logger.info(f"🌐 Language detected: '{lang_code}' for text: '{text[:50]}'")
+            return lang_code
+        return "en"
+    except Exception as e:
+        logger.warning(f"Language detection failed: {e}")
+        return "en"
+
+
+async def a_translate_to_english(text: str) -> str:
+    """Translate text to English using Groq LLM."""
+    if not groq_translation_client:
+        return text
+    if not text or not text.strip():
+        return text
+    try:
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are a medical translator. Translate the user's text to English. "
+                    "Return ONLY the English translation, nothing else. "
+                    "If the text is already in English, return it unchanged. "
+                    "Preserve medical terms accurately."
+                )
+            },
+            {"role": "user", "content": text}
+        ]
+        translated = await asyncio.to_thread(_call_groq_sync, messages, 500)
+        logger.info(f"✅ Translated to English: '{text[:50]}' → '{translated[:50]}'")
+        return translated
+    except Exception as e:
+        logger.error(f"Translation to English failed: {e}")
+        return text
 
 
 async def a_translate_to(text: str, lang_code: str) -> str:
-    """
-    Translate text to specified language
-    
-    Args:
-        text: Text to translate
-        lang_code: Target language code (e.g., 'kn' for Kannada)
-        
-    Returns:
-        Translated text
-    """
-    if not credentials:
+    """Translate text to specified language using Groq LLM."""
+    if not groq_translation_client:
         return text
-        
-    translate_client = translate.Client(credentials=credentials)
-    
-    # Extract base language code (hi-Latn -> hi, kn -> kn)
+    if not text or not text.strip():
+        return text
+    # Normalize lang code
     lang_code = lang_code.split("-")[0] if "-" in lang_code else lang_code
-    
-    translation = await asyncio.to_thread(
-        translate_client.translate,
-        text,
-        target_language=lang_code,
-        format_="text",
-        model="nmt"  # Use Neural Machine Translation
-    )
-    return translation["translatedText"]
+    if lang_code == "en":
+        return text
+    lang_name = LANGUAGE_NAMES.get(lang_code, lang_code)
+    try:
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    f"You are a medical translator. Translate the user's text to {lang_name}. "
+                    f"Return ONLY the {lang_name} translation, nothing else. "
+                    "Preserve medical terms accurately."
+                )
+            },
+            {"role": "user", "content": text}
+        ]
+        translated = await asyncio.to_thread(_call_groq_sync, messages, 500)
+        logger.info(f"✅ Translated to {lang_name}: '{text[:50]}' → '{translated[:50]}'")
+        return translated
+    except Exception as e:
+        logger.error(f"Translation to {lang_name} failed: {e}")
+        return text
 
 
 async def detect_language_and_translate_to_english(input_msg):
     """
-    Detect the language of specified text and translate it to English
-    Enhanced with Kannada medical dictionary for better accuracy
-    
-    Args:
-        input_msg: Input message in any language
-        
-    Returns:
-        Tuple of (translated_text, detected_language)
+    Detect the language of input text and translate it to English.
+    Returns: (translated_text, detected_language_code)
     """
-    if not credentials:
+    if not input_msg or not input_msg.strip():
         return input_msg, "en"
-    
-    # Step 0: Check Kannada medical dictionary first (with better logging)
+
+    # Step 1: Check Kannada medical dictionary first (fast, no API call)
     dict_translation = check_kannada_medical(input_msg)
-    
     if dict_translation:
-        print(f"✅ Medical Dictionary Match:")
-        print(f"   Input: '{input_msg}'")
-        print(f"   Translation: '{dict_translation}'")
-        print(f"   Source: Kannada Medical Dictionary")
-        return dict_translation, "kn"  # ✅ Return "kn" for Kannada
-    
-    # Step 1: Detect language with Google
-    translate_client = translate.Client(credentials=credentials)
-    
-    try:
-        language_detection = await asyncio.to_thread(translate_client.detect_language, input_msg)
-        input_language_detected = language_detection["language"]
-        confidence = language_detection.get("confidence", 0)
-        
-        print(f"🌐 Language Detection:")
-        print(f"   Input: '{input_msg}'")
-        print(f"   Detected: {input_language_detected} (confidence: {confidence})")
-    except Exception as e:
-        print(f"❌ Language detection failed: {e}")
-        input_language_detected = "en"
-        confidence = 0
+        logger.info(f"✅ Kannada medical dict: '{input_msg}' → '{dict_translation}'")
+        return dict_translation, "kn"
 
-    # Step 2: Translate if not English
-    if input_language_detected != Constants.LANGUAGE_SHORT_CODE_ENG:
-        try:
-            translated_input_message = await a_translate_to_english(input_msg)
-            print(f"   Translated: '{translated_input_message}'")
-        except Exception as e:
-            print(f"❌ Translation failed: {e}")
-            translated_input_message = input_msg
+    # Step 2: If no Groq client, pass through as English
+    if not groq_translation_client:
+        logger.warning("No translation client available — treating input as English")
+        return input_msg, "en"
+
+    # Step 3: Detect language
+    detected_lang = await _detect_language(input_msg)
+
+    # Step 4: Translate if not English
+    if detected_lang != "en":
+        translated = await a_translate_to_english(input_msg)
+        return translated, detected_lang
     else:
-        translated_input_message = input_msg
-        print(f"   Already in English, no translation needed")
-
-    return translated_input_message, input_language_detected
+        logger.info(f"✅ Text already in English, no translation needed")
+        return input_msg, "en"
 
 
 async def translate_text_to_language(text, target_language_code):
-    """
-    Translate text to target language
-    
-    Args:
-        text: Text to translate
-        target_language_code: Target language code
-        
-    Returns:
-        Translated text
-    """
-    if not credentials:
-        return text
-        
-    try:
-        translate_client = translate.Client(credentials=credentials)
-        
-        # Extract base language code (hi-Latn -> hi, kn -> kn, en-US -> en)
-        base_lang = target_language_code.split("-")[0] if "-" in target_language_code else target_language_code
-        
-        print(f"🌐 Translation Output:")
-        print(f"   Text length: {len(text)} chars")
-        print(f"   Target: {base_lang} (from {target_language_code})")
-        
-        # Translate the text to the detected language
-        result = await asyncio.to_thread(
-            translate_client.translate,
-            text,
-            target_language=base_lang,
-            format_="text",
-            model="nmt"  # Neural Machine Translation for better quality
-        )
-        
-        translated = result['translatedText']
-        print(f"   ✅ Translated successfully")
-        
-        return translated
-        
-    except Exception as e:
-        print(f"❌ Translation error: {e}")
-        return text
+    """Translate text to target language. Alias for a_translate_to."""
+    return await a_translate_to(text, target_language_code)
