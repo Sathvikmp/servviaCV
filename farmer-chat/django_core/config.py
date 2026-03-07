@@ -2,7 +2,7 @@ import os
 
 from dotenv import dotenv_values, load_dotenv
 
-# load_dotenv()
+load_dotenv()
 ENV_CONFIG = dotenv_values(encoding="utf-8")
 if os.path.isfile(".config.env"):
     ENV_CONFIG.update(dotenv_values(".config.env", encoding="utf-8"))
@@ -78,3 +78,6 @@ class Config:
     )
     # Gemini API for skin disease detection
     GOOGLE_API_KEY = ENV_CONFIG.get("GOOGLE_API_KEY")
+
+    # Groq API key (for Whisper STT and LLM calls)
+    GROQ_API_KEY = ENV_CONFIG.get("GROQ_API_KEY")

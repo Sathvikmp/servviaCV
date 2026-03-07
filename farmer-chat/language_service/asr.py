@@ -7,7 +7,13 @@ from django_core.config import Config
 
 logger = logging.getLogger(__name__)
 
-credentials = service_account.Credentials.from_service_account_file(Config.GOOGLE_APPLICATION_CREDENTIALS)
+credentials = None
+try:
+    credentials = service_account.Credentials.from_service_account_file(
+        Config.GOOGLE_APPLICATION_CREDENTIALS
+    )
+except Exception as e:
+    logger.warning(f"⚠️ Google ASR credentials not available: {e}")
 
 
 async def transcribe_and_translate(
@@ -17,6 +23,12 @@ async def transcribe_and_translate(
     Generate transcriptions (text) and confidence score for a given audio or voice file
     in a specified language using an ASR model.
     """
+    if not credentials:
+        raise RuntimeError(
+            "Google ASR credentials not configured. "
+            "Set GOOGLE_APPLICATION_CREDENTIALS in your .env file."
+        )
+
     speech_client = speech.SpeechClient(credentials=credentials)
     translate_client = translate.Client(credentials=credentials)
 

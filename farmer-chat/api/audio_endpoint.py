@@ -1,7 +1,6 @@
 """
 Audio Endpoint for Voice Input
-Current Date and Time (UTC): 2025-11-25 06:08:30
-Current User: lil-choco
+Uses Groq Whisper for Speech-to-Text (no Google credentials needed).
 """
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -15,30 +14,29 @@ import base64
 
 logger = logging.getLogger(__name__)
 
-# Google Cloud Speech-to-Text
+# ==========================================
+# GROQ WHISPER STT (PRIMARY)
+# ==========================================
+groq_client = None
+GROQ_STT_AVAILABLE = False
 try:
-    from google.cloud import speech
-    from google.oauth2 import service_account
-    from django.conf import settings
-    
-    gcp_cred_path = getattr(settings, 'GCP_TRANSLATION_CREDENTIALS_PATH', 
-                            r"C:\Users\cools\Downloads\servvia-google-credentials.json")
-    
-    if os.path.exists(gcp_cred_path):
-        speech_credentials = service_account.Credentials.from_service_account_file(gcp_cred_path)
-        GOOGLE_SPEECH_AVAILABLE = True
-        print("✅ Google Cloud Speech-to-Text available")
+    from groq import Groq
+    from django_core.config import Config
+    groq_api_key = Config.GROQ_API_KEY or os.environ.get("GROQ_API_KEY")
+    if groq_api_key:
+        groq_client = Groq(api_key=groq_api_key)
+        GROQ_STT_AVAILABLE = True
+        print("✅ Groq Whisper STT available")
     else:
-        GOOGLE_SPEECH_AVAILABLE = False
-        speech_credentials = None
-        print("⚠️ Google Cloud Speech credentials not found")
-        
+        print("⚠️ No Groq API key found for STT")
 except ImportError:
-    GOOGLE_SPEECH_AVAILABLE = False
-    speech_credentials = None
-    print("❌ Google Cloud Speech not available - install with: pip install google-cloud-speech")
+    print("⚠️ groq package not installed. Run: pip install groq")
+except Exception as e:
+    print(f"⚠️ Groq STT init failed: {e}")
 
-# Basic Speech Recognition (fallback)
+# ==========================================
+# BASIC SPEECH RECOGNITION (FALLBACK)
+# ==========================================
 try:
     import speech_recognition as sr
     SPEECH_RECOGNITION_AVAILABLE = True
@@ -60,12 +58,13 @@ except ImportError:
 @csrf_exempt
 @require_http_methods(["POST"])
 def transcribe_audio(request):
-    """Transcribe audio using Google Cloud Speech-to-Text with fallback"""
+    """Transcribe audio using Groq Whisper STT with basic SR fallback"""
+    temp_audio_path = None
     try:
         data = json.loads(request.body)
         audio_base64 = data.get('audio')
         user_language = data.get('language', 'en')
-        
+
         if not audio_base64:
             return JsonResponse({
                 "success": False,
@@ -73,7 +72,7 @@ def transcribe_audio(request):
                 "heard_input_query": "",
                 "confidence_score": 0
             }, status=400)
-        
+
         # Decode base64 audio
         try:
             if ',' in audio_base64:
@@ -88,65 +87,47 @@ def transcribe_audio(request):
                 "heard_input_query": "",
                 "confidence_score": 0
             }, status=400)
-        
-        # Save to temp file
-        temp_audio_path = tempfile.mktemp(suffix='.webm')
-        with open(temp_audio_path, 'wb') as f:
+
+        # Save to temp file as webm (browser MediaRecorder output)
+        fd, temp_audio_path = tempfile.mkstemp(suffix='.webm')
+        with os.fdopen(fd, 'wb') as f:
             f.write(audio_data)
-        
+
         logger.info(f"Audio received: {len(audio_data)} bytes, language: {user_language}")
-        
-        # Try Google Cloud STT first
-        if GOOGLE_SPEECH_AVAILABLE and speech_credentials:
+
+        # ---- PRIMARY: Groq Whisper ----
+        if GROQ_STT_AVAILABLE and groq_client:
             try:
-                logger.info("Attempting Google Cloud Speech-to-Text...")
-                transcription, confidence = transcribe_with_google_cloud(temp_audio_path, user_language)
-                
+                transcription, confidence = transcribe_with_groq_whisper(temp_audio_path, user_language)
                 if transcription:
-                    logger.info(f"📝 Raw Google Cloud STT: '{transcription}' (confidence: {confidence:.2%})")
-    
-                    # ✅ ENHANCE: Apply Kannada corrections if needed
+                    # Apply Kannada corrections if needed
                     if user_language == 'kn':
                         enhanced = enhance_kannada_transcription(transcription, user_language)
-        
                         if enhanced['corrected']:
                             logger.info(f"✅ Kannada correction applied: '{enhanced['text']}' (from '{transcription}')")
                             transcription = enhanced['text']
-                            confidence = max(confidence, enhanced['confidence'])  # Use higher confidence
-            
-                            # Add note about correction
-                            correction_note = enhanced.get('correction_note', '')
-                        else:
-                            logger.info(f"✅ No correction needed: '{transcription}'")
-                            correction_note = ''
-    
-                    logger.info(f"✅ Final transcription: '{transcription}' (confidence: {confidence:.2%})")
+                            confidence = max(confidence, enhanced['confidence'])
 
+                    logger.info(f"✅ Groq Whisper STT: '{transcription}' (confidence: {confidence:.2%})")
                     if os.path.exists(temp_audio_path):
                         os.remove(temp_audio_path)
-                    
                     return JsonResponse({
                         "success": True,
                         "heard_input_query": transcription,
                         "confidence_score": confidence,
-                        "method": "Google Cloud Speech-to-Text",
+                        "method": "Groq Whisper",
                         "language": user_language
                     })
-                    
-            except Exception as google_error:
-                logger.warning(f"Google Cloud STT failed: {google_error}, trying fallback...")
-        
-        # Fallback to basic SR
+            except Exception as groq_error:
+                logger.warning(f"Groq Whisper STT failed: {groq_error}, trying fallback...")
+
+        # ---- FALLBACK: Basic SR ----
         if SPEECH_RECOGNITION_AVAILABLE and PYDUB_AVAILABLE:
             try:
-                logger.info("Attempting Basic Speech Recognition...")
                 transcription, confidence = transcribe_with_basic_sr(temp_audio_path, user_language)
-                
                 if transcription:
-                    logger.info(f"Basic SR: '{transcription}' (confidence: {confidence:.2%})")
                     if os.path.exists(temp_audio_path):
                         os.remove(temp_audio_path)
-                    
                     return JsonResponse({
                         "success": True,
                         "heard_input_query": transcription,
@@ -154,26 +135,23 @@ def transcribe_audio(request):
                         "method": "Basic Speech Recognition",
                         "language": user_language
                     })
-                    
             except Exception as sr_error:
                 logger.error(f"Basic SR failed: {sr_error}")
-        
-        # Clean up
-        if os.path.exists(temp_audio_path):
+
+        if temp_audio_path and os.path.exists(temp_audio_path):
             os.remove(temp_audio_path)
-        
+
         return JsonResponse({
             "success": False,
-            "error": "Could not transcribe audio",
+            "error": "Could not transcribe audio. No STT backend available.",
             "heard_input_query": "",
             "confidence_score": 0
         }, status=500)
-        
+
     except Exception as error:
         logger.error(f"Audio transcription error: {error}", exc_info=True)
-        if 'temp_audio_path' in locals() and os.path.exists(temp_audio_path):
+        if temp_audio_path and os.path.exists(temp_audio_path):
             os.remove(temp_audio_path)
-        
         return JsonResponse({
             "success": False,
             "error": str(error),
@@ -182,103 +160,82 @@ def transcribe_audio(request):
         }, status=500)
 
 
-def transcribe_with_google_cloud(audio_path, language='en'):
-    """Transcribe with Google Cloud Speech-to-Text"""
-    language_map = {
-        'en': 'en-US',
-        'kn': 'kn-IN',
-        'hi': 'hi-IN',
-        'ta': 'ta-IN',
-        'te': 'te-IN',
-        'ml': 'ml-IN',
-        'bn': 'bn-IN',
-        'mr': 'mr-IN',
-    }
-    
-    gcloud_language = language_map.get(language, 'en-US')
-    
-    # Convert audio
+def transcribe_with_groq_whisper(audio_path, language='en'):
+    """
+    Transcribe audio using Groq's Whisper API.
+    Converts webm -> mp3 if pydub available, otherwise sends webm directly.
+    Whisper supports: mp3, mp4, mpeg, mpga, m4a, wav, webm (max 25MB).
+    """
+    audio_file_to_send = audio_path
+    temp_mp3_path = None
     if PYDUB_AVAILABLE:
         try:
             audio = AudioSegment.from_file(audio_path)
-            audio = audio.set_frame_rate(16000).set_channels(1)
-            temp_wav_path = tempfile.mktemp(suffix='.wav')
-            audio.export(temp_wav_path, format='wav')
+            fd, temp_mp3_path = tempfile.mkstemp(suffix='.mp3')
+            os.close(fd)
+            audio.export(temp_mp3_path, format='mp3')
+            audio_file_to_send = temp_mp3_path
         except Exception as e:
-            logger.error(f"Audio conversion failed: {e}")
-            return None, 0.0
-    else:
-        temp_wav_path = audio_path
-    
+            logger.warning(f"Audio conversion failed, sending raw webm: {e}")
+            audio_file_to_send = audio_path
+
     try:
-        client = speech.SpeechClient(credentials=speech_credentials)
-        
-        with open(temp_wav_path, 'rb') as audio_file:
-            audio_content = audio_file.read()
-        
-        audio = speech.RecognitionAudio(content=audio_content)
-        
-        config = speech.RecognitionConfig(
-            encoding=speech.RecognitionConfig.AudioEncoding.LINEAR16,
-            sample_rate_hertz=16000,
-            language_code=gcloud_language,
-            enable_automatic_punctuation=True,
-            model='medical_conversation' if language == 'en' else 'default',
-            use_enhanced=True,
-        )
-        
-        response = client.recognize(config=config, audio=audio)
-        
-        if temp_wav_path != audio_path and os.path.exists(temp_wav_path):
-            os.remove(temp_wav_path)
-        
-        if response.results:
-            result = response.results[0]
-            if result.alternatives:
-                transcription = result.alternatives[0].transcript
-                confidence = result.alternatives[0].confidence
-                return transcription, confidence
-        
-        return None, 0.0
-        
+        # Map short language codes to Whisper-compatible codes
+        whisper_language = language.split('-')[0] if '-' in language else language
+        # Pass language for accuracy; use None for English (auto-detect is fastest)
+        with open(audio_file_to_send, 'rb') as audio_file:
+            transcription = groq_client.audio.transcriptions.create(
+                model="whisper-large-v3-turbo",
+                file=audio_file,
+                language=whisper_language if whisper_language != 'en' else None,
+                response_format="text"
+            )
+
+        text = transcription.strip() if isinstance(transcription, str) else transcription.text.strip()
+        confidence = 0.95  # Whisper is generally very accurate
+
+        if temp_mp3_path and os.path.exists(temp_mp3_path):
+            os.remove(temp_mp3_path)
+
+        return (text if text else None), confidence
+
     except Exception as e:
-        logger.error(f"Google Cloud STT error: {e}", exc_info=True)
-        if temp_wav_path != audio_path and os.path.exists(temp_wav_path):
-            os.remove(temp_wav_path)
+        if temp_mp3_path and os.path.exists(temp_mp3_path):
+            os.remove(temp_mp3_path)
         raise
 
 
 def transcribe_with_basic_sr(audio_path, language='en'):
-    """Transcribe with basic speech recognition"""
+    """Transcribe with basic speech recognition (fallback)"""
     try:
         audio = AudioSegment.from_file(audio_path)
-        temp_wav_path = tempfile.mktemp(suffix='.wav')
+        fd, temp_wav_path = tempfile.mkstemp(suffix='.wav')
+        os.close(fd)
         audio.export(temp_wav_path, format='wav')
     except Exception as e:
         logger.error(f"Audio conversion failed: {e}")
         return None, 0.0
-    
+
     try:
         recognizer = sr.Recognizer()
-        
         with sr.AudioFile(temp_wav_path) as source:
             recognizer.adjust_for_ambient_noise(source, duration=0.5)
             audio_data = recognizer.record(source)
-        
+
         transcription = recognizer.recognize_google(audio_data, language=language)
         confidence = 0.75
-        
+
         if os.path.exists(temp_wav_path):
             os.remove(temp_wav_path)
-        
+
         return transcription, confidence
-        
+
     except sr.UnknownValueError:
         logger.warning("Could not understand audio")
         if os.path.exists(temp_wav_path):
             os.remove(temp_wav_path)
         return None, 0.0
-        
+
     except Exception as e:
         logger.error(f"Basic SR error: {e}")
         if os.path.exists(temp_wav_path):
