@@ -10,13 +10,11 @@ import logging
 import os
 import re
 import uuid
+from urllib.parse import urlparse
 
 # Load environment variables from .env file
 from dotenv import load_dotenv
 load_dotenv()
-
-from google.cloud import texttospeech
-from google.oauth2 import service_account
 
 from common.constants import Constants
 from language_service.utils import get_language_by_code
@@ -28,9 +26,10 @@ logger = logging.getLogger(__name__)
 # INITIALIZE CREDENTIALS
 # ==========================================
 
-# Google credentials
+# Google credentials — imported lazily inside function to avoid crash on missing package/creds
 google_credentials = None
 try:
+    from google.oauth2 import service_account
     google_credentials = service_account.Credentials.from_service_account_file(
         Config.GOOGLE_APPLICATION_CREDENTIALS
     )
@@ -38,18 +37,29 @@ try:
 except Exception as e:
     logger.warning(f"⚠️ Google TTS credentials not available: {e}")
 
-# OpenAI client
-openai_client = None
-try:
-    from openai import OpenAI
-    api_key = os.getenv('OPENAI_API_KEY') or getattr(Config, 'OPENAI_API_KEY', None)
-    if api_key:
-        openai_client = OpenAI(api_key=api_key)
-        logger.info("✅ OpenAI TTS client initialized")
-    else:
-        logger.warning("⚠️ OpenAI API key not found for TTS")
-except Exception as e:
-    logger.warning(f"⚠️ OpenAI TTS client failed to initialize: {e}")
+# OpenAI TTS client — only init if NOT using Groq as base URL
+# (Groq does not support the /audio/speech endpoint)
+openai_tts_client = None
+_openai_base_url = os.environ.get("OPENAI_BASE_URL", "")
+_parsed_base_url = urlparse(_openai_base_url)
+_is_groq = _parsed_base_url.hostname is not None and (
+    _parsed_base_url.hostname == "api.groq.com"
+    or _parsed_base_url.hostname.endswith(".groq.com")
+)
+
+if not _is_groq:
+    try:
+        from openai import OpenAI
+        api_key = os.getenv('OPENAI_API_KEY') or getattr(Config, 'OPEN_AI_KEY', None)
+        if api_key:
+            openai_tts_client = OpenAI(api_key=api_key)
+            logger.info("✅ OpenAI TTS client initialized")
+        else:
+            logger.info("ℹ️ No OpenAI API key for TTS — browser TTS will be used")
+    except Exception as e:
+        logger.warning(f"⚠️ OpenAI TTS client failed to initialize: {e}")
+else:
+    logger.info("ℹ️ Groq detected as LLM provider — skipping OpenAI TTS (Groq has no TTS endpoint). Browser speechSynthesis will handle TTS.")
 
 
 # ==========================================
@@ -96,9 +106,15 @@ async def synthesize_speech(
         logger.info("Text truncated to 4000 characters for TTS")
     
     logger.info(f"🔊 TTS request: {len(cleaned_text)} chars, language: {input_language}")
-    
+
+    # If no server TTS backend is available, return None cleanly
+    # The frontend will use browser speechSynthesis as fallback
+    if not openai_tts_client and not google_credentials:
+        logger.info("ℹ️ No server TTS backend available — frontend will use browser speechSynthesis")
+        return None
+
     # Try OpenAI TTS first (much better quality and natural sounding)
-    if openai_client:
+    if openai_tts_client:
         try:
             result = await synthesize_with_openai(cleaned_text, input_language, id_string)
             if result:
@@ -153,7 +169,7 @@ async def synthesize_with_openai(text: str, language: str, id_string: str) -> st
     try:
         # Call OpenAI TTS API
         response = await asyncio.to_thread(
-            openai_client.audio.speech.create,
+            openai_tts_client.audio.speech.create,
             model="tts-1",  # Use "tts-1-hd" for higher quality (2x cost)
             voice=voice,
             input=text,
@@ -197,6 +213,12 @@ async def synthesize_with_google(
     Returns: 
         Path to generated audio file
     """
+    try:
+        from google.cloud import texttospeech
+    except ImportError:
+        logger.warning("⚠️ google-cloud-texttospeech not installed")
+        raise
+
     # Determine file format
     if audio_encoding_format and str(audio_encoding_format).lower() == Constants.MP3:
         audio_encoding = texttospeech.AudioEncoding.MP3
