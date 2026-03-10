@@ -1,4 +1,5 @@
-import asyncio, logging
+import asyncio, logging, os
+import requests as _requests
 from google.cloud import speech_v1p1beta1 as speech
 from google.cloud import translate_v2 as translate
 from google.oauth2 import service_account
@@ -7,7 +8,45 @@ from django_core.config import Config
 
 logger = logging.getLogger(__name__)
 
-credentials = service_account.Credentials.from_service_account_file(Config.GOOGLE_APPLICATION_CREDENTIALS)
+GROQ_WHISPER_DEFAULT_CONFIDENCE = 0.95
+
+try:
+    credentials = service_account.Credentials.from_service_account_file(Config.GOOGLE_APPLICATION_CREDENTIALS)
+except Exception as _cred_err:
+    logger.warning(f"GCP credentials unavailable: {_cred_err}. Groq Whisper will be used as fallback.")
+    credentials = None
+
+
+async def transcribe_with_groq(file_name, language_code):
+    """Transcribe audio using Groq Whisper API (async wrapper)."""
+    groq_key = Config.GROQ_API_KEY or os.environ.get("GROQ_API_KEY")
+    if not groq_key:
+        logger.warning("GROQ_API_KEY not set — Groq Whisper unavailable in asr.py")
+        return "", language_code, 0.0
+
+    # Strip BCP suffix: kn-IN -> kn
+    lang = language_code.split("-")[0] if "-" in language_code else language_code
+
+    def _post():
+        with open(file_name, "rb") as f:
+            filename = os.path.basename(file_name)
+            resp = _requests.post(
+                "https://api.groq.com/openai/v1/audio/transcriptions",
+                headers={"Authorization": f"Bearer {groq_key}"},
+                files={"file": (filename, f)},
+                data={"model": "whisper-large-v3-turbo", "language": lang, "response_format": "json"},
+                timeout=30,
+            )
+        resp.raise_for_status()
+        return resp.json().get("text", "").strip()
+
+    try:
+        text = await asyncio.to_thread(_post)
+        logger.info(f"✅ Groq Whisper (asr.py): '{text}' (lang={lang})")
+        return text, language_code, GROQ_WHISPER_DEFAULT_CONFIDENCE
+    except Exception as e:
+        logger.error(f"Groq Whisper ASR error: {e}", exc_info=True)
+        return "", language_code, 0.0
 
 
 async def transcribe_and_translate(
@@ -17,6 +56,9 @@ async def transcribe_and_translate(
     Generate transcriptions (text) and confidence score for a given audio or voice file
     in a specified language using an ASR model.
     """
+    if credentials is None:
+        return await transcribe_with_groq(file_name, language_code)
+
     speech_client = speech.SpeechClient(credentials=credentials)
     translate_client = translate.Client(credentials=credentials)
 

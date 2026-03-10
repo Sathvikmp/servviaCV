@@ -78,3 +78,6 @@ class Config:
     )
     # Gemini API for skin disease detection
     GOOGLE_API_KEY = ENV_CONFIG.get("GOOGLE_API_KEY")
+
+    # Groq API (free tier Whisper STT)
+    GROQ_API_KEY = ENV_CONFIG.get("GROQ_API_KEY") or os.environ.get("GROQ_API_KEY")
