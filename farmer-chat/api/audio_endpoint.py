@@ -6,20 +6,30 @@ Current User: lil-choco
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
+from django.conf import settings
 from language_service.kannada_corrector import enhance_kannada_transcription
 import json
 import logging
 import tempfile
 import os
 import base64
+import requests as _requests
 
 logger = logging.getLogger(__name__)
+
+GROQ_WHISPER_CONFIDENCE = 0.95
+
+# Groq Whisper STT (free tier, primary)
+GROQ_WHISPER_AVAILABLE = bool(os.environ.get("GROQ_API_KEY") or getattr(settings, "GROQ_API_KEY", None))
+if GROQ_WHISPER_AVAILABLE:
+    logger.info("✅ Groq Whisper STT available (primary)")
+else:
+    logger.warning("⚠️ GROQ_API_KEY not set — Groq Whisper unavailable")
 
 # Google Cloud Speech-to-Text
 try:
     from google.cloud import speech
     from google.oauth2 import service_account
-    from django.conf import settings
     
     gcp_cred_path = getattr(settings, 'GCP_TRANSLATION_CREDENTIALS_PATH', 
                             r"C:\Users\cools\Downloads\servvia-google-credentials.json")
@@ -96,7 +106,41 @@ def transcribe_audio(request):
         
         logger.info(f"Audio received: {len(audio_data)} bytes, language: {user_language}")
         
-        # Try Google Cloud STT first
+        # Try Groq Whisper first (free tier, primary)
+        if GROQ_WHISPER_AVAILABLE:
+            try:
+                logger.info("Attempting Groq Whisper STT...")
+                transcription, confidence = transcribe_with_groq_whisper(temp_audio_path, user_language)
+                
+                if transcription:
+                    logger.info(f"📝 Raw Groq Whisper: '{transcription}' (confidence: {confidence:.2%})")
+
+                    # Apply Kannada corrections if needed
+                    if user_language == 'kn':
+                        enhanced = enhance_kannada_transcription(transcription, user_language)
+
+                        if enhanced['corrected']:
+                            logger.info(f"✅ Kannada correction applied: '{enhanced['text']}' (from '{transcription}')")
+                            transcription = enhanced['text']
+                            confidence = max(confidence, enhanced['confidence'])
+
+                    logger.info(f"✅ Final transcription: '{transcription}' (confidence: {confidence:.2%})")
+
+                    if os.path.exists(temp_audio_path):
+                        os.remove(temp_audio_path)
+
+                    return JsonResponse({
+                        "success": True,
+                        "heard_input_query": transcription,
+                        "confidence_score": confidence,
+                        "method": "Groq Whisper",
+                        "language": user_language
+                    })
+
+            except Exception as groq_error:
+                logger.warning(f"Groq Whisper STT failed: {groq_error}, trying fallback...")
+
+        # Try Google Cloud STT next
         if GOOGLE_SPEECH_AVAILABLE and speech_credentials:
             try:
                 logger.info("Attempting Google Cloud Speech-to-Text...")
@@ -180,6 +224,35 @@ def transcribe_audio(request):
             "heard_input_query": "",
             "confidence_score": 0
         }, status=500)
+
+
+def transcribe_with_groq_whisper(audio_path, language='en'):
+    """Transcribe audio using Groq Whisper API (free tier)."""
+    groq_key = os.environ.get("GROQ_API_KEY") or getattr(settings, "GROQ_API_KEY", None)
+    if not groq_key:
+        logger.warning("GROQ_API_KEY not set — Groq Whisper unavailable")
+        return None, 0.0
+
+    # Strip BCP suffix: kn-IN -> kn
+    lang = language.split("-")[0] if "-" in language else language
+
+    try:
+        with open(audio_path, "rb") as f:
+            filename = os.path.basename(audio_path)
+            response = _requests.post(
+                "https://api.groq.com/openai/v1/audio/transcriptions",
+                headers={"Authorization": f"Bearer {groq_key}"},
+                files={"file": (filename, f)},
+                data={"model": "whisper-large-v3-turbo", "language": lang, "response_format": "json"},
+                timeout=30,
+            )
+        response.raise_for_status()
+        text = response.json().get("text", "").strip()
+        logger.info(f"✅ Groq Whisper: '{text}' (lang={lang})")
+        return (text or None), (GROQ_WHISPER_CONFIDENCE if text else 0.0)
+    except Exception as e:
+        logger.error(f"Groq Whisper STT error: {e}", exc_info=True)
+        return None, 0.0
 
 
 def transcribe_with_google_cloud(audio_path, language='en'):
