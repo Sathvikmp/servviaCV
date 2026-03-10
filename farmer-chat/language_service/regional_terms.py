@@ -1,0 +1,92 @@
+"""
+Regional farming/agricultural term dictionaries for Indian languages.
+Used to improve translation accuracy for domain-specific terms before
+falling back to Google Translate.
+"""
+
+# Hindi farming terms
+HINDI_FARMING = {
+    "गेहूं": "wheat",
+    "चावल": "rice",
+    "मक्का": "maize/corn",
+    "सरसों": "mustard",
+    "कपास": "cotton",
+    "गन्ना": "sugarcane",
+    "आलू": "potato",
+    "प्याज": "onion",
+    "टमाटर": "tomato",
+    "मिर्च": "chili",
+    "खाद": "fertilizer",
+    "कीटनाशक": "pesticide",
+    "सिंचाई": "irrigation",
+    "बुआई": "sowing",
+    "कटाई": "harvesting",
+    "मिट्टी": "soil",
+    "बीज": "seed",
+    "फसल": "crop",
+    "खेत": "field/farm",
+    "किसान": "farmer",
+    "बारिश": "rain",
+    "सूखा": "drought",
+    "बाढ़": "flood",
+    "रोग": "disease",
+    "कीट": "pest/insect",
+}
+
+# Tamil farming terms
+TAMIL_FARMING = {
+    "கோதுமை": "wheat",
+    "அரிசி": "rice",
+    "சோளம்": "maize/corn",
+    "கடுகு": "mustard",
+    "பருத்தி": "cotton",
+    "கரும்பு": "sugarcane",
+    "உருளைக்கிழங்கு": "potato",
+    "வெங்காயம்": "onion",
+    "தக்காளி": "tomato",
+    "மிளகாய்": "chili",
+    "உரம்": "fertilizer",
+    "பூச்சிக்கொல்லி": "pesticide",
+    "நீர்பாசனம்": "irrigation",
+    "விதைப்பு": "sowing",
+    "அறுவடை": "harvesting",
+    "மண்": "soil",
+    "விதை": "seed",
+    "பயிர்": "crop",
+    "வயல்": "field/farm",
+    "விவசாயி": "farmer",
+    "மழை": "rain",
+    "வறட்சி": "drought",
+    "வெள்ளம்": "flood",
+    "நோய்": "disease",
+    "பூச்சி": "pest/insect",
+}
+
+# Telugu farming terms
+TELUGU_FARMING = {
+    "గోధుమ": "wheat",
+    "వరి": "rice",
+    "మొక్కజొన్న": "maize/corn",
+    "ఆవాలు": "mustard",
+    "పత్తి": "cotton",
+    "చెరకు": "sugarcane",
+    "బంగాళదుంప": "potato",
+    "ఉల్లిపాయ": "onion",
+    "టొమాటో": "tomato",
+    "మిరప": "chili",
+    "ఎరువు": "fertilizer",
+    "పురుగుమందు": "pesticide",
+    "సాగునీరు": "irrigation",
+    "విత్తనం వేయడం": "sowing",
+    "కోత": "harvesting",
+    "నేల": "soil",
+    "విత్తనం": "seed",
+    "పంట": "crop",
+    "పొలం": "field/farm",
+    "రైతు": "farmer",
+    "వర్షం": "rain",
+    "కరువు": "drought",
+    "వరద": "flood",
+    "వ్యాధి": "disease",
+    "పురుగు": "pest/insect",
+}
