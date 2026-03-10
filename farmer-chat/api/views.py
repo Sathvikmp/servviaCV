@@ -13,9 +13,10 @@ from api.utils import (
 from common.constants import Constants
 from common.utils import get_user_by_email, set_user_preferred_language
 from django.core.files.uploadedfile import InMemoryUploadedFile
+from django_core.config import Config
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
-from language_service.utils import get_all_languages, get_language_by_id
+from language_service.utils import SUPPORTED_LANGUAGES, get_all_languages, get_language_by_id
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -388,6 +389,8 @@ class LanguageViewSet(GenericViewSet):
                 return response_data
 
             language_list = get_all_languages()
+            if not language_list:
+                language_list = SUPPORTED_LANGUAGES
             if len(language_list) >= 1:
                 response_data.data.update(
                     {
@@ -430,14 +433,32 @@ class LanguageViewSet(GenericViewSet):
                 response_data.status_code = status.HTTP_400_BAD_REQUEST
                 return response_data
 
-            user = get_user_by_email(email_id)
-            user_id = user.get("user_id")
+            user = get_user_by_email(email_id) if Config.WITH_DB_CONFIG else None
+            user_id = user.get("user_id") if user else None
             language_id = int(language_id)
 
             # verify language with language_id exists
             language_dict = get_language_by_id(language_id)
 
+            # Derive the display name — static list uses 'language_display_name',
+            # DB results use 'display_name'.
+            display_name = (
+                language_dict.get("language_display_name")
+                if language_dict.get("language_display_name") is not None
+                else language_dict.get("display_name")
+            )
+
             if len(language_dict) >= 1 and language_dict["language_id"] == language_id:
+                if not Config.WITH_DB_CONFIG:
+                    # No DB available — acknowledge the preference without a DB write
+                    response_data.data.update(
+                        {
+                            "message": f"Saved the user's ({email_id}) preferred language with {display_name}"
+                        }
+                    )
+                    response_data.status_code = status.HTTP_200_OK
+                    return response_data
+
                 saved_user_preferred_language = set_user_preferred_language(
                     user_id, language_id
                 )
@@ -451,7 +472,7 @@ class LanguageViewSet(GenericViewSet):
             if saved_user_preferred_language:
                 response_data.data.update(
                     {
-                        "message": f"Saved the user's ({email_id}) preferred language with {language_dict.get('display_name')}"
+                        "message": f"Saved the user's ({email_id}) preferred language with {display_name}"
                     }
                 )
                 response_data.status_code = status.HTTP_200_OK
@@ -460,7 +481,7 @@ class LanguageViewSet(GenericViewSet):
             else:
                 response_data.data.update(
                     {
-                        "message": f"Unable to save user's ({email_id}) preferred language with {language_dict.get('display_name')}"
+                        "message": f"Unable to save user's ({email_id}) preferred language with {display_name}"
                     }
                 )
                 response_data.status_code = status.HTTP_500_INTERNAL_SERVER_ERROR

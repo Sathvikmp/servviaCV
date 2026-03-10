@@ -7,13 +7,19 @@ Features:
 - Automatic language detection
 - Translation to/from English
 - Kannada medical dictionary for better accuracy
+- Regional farming term dictionaries for Hindi, Tamil, Telugu, Kannada
 - Google Cloud Translation API integration
 """
+import logging
 import os
 import asyncio
 from google.cloud import translate_v2 as translate
 from google.oauth2 import service_account
 from django.conf import settings
+
+from language_service.regional_terms import HINDI_FARMING, TAMIL_FARMING, TELUGU_FARMING
+
+logger = logging.getLogger(__name__)
 
 # Constants
 BASE_DIR = settings.BASE_DIR
@@ -135,6 +141,53 @@ def check_kannada_medical(text: str) -> str:
     return None
 
 
+def check_regional_terms(text: str, lang_code: str) -> str:
+    """
+    Check if text contains regional farming terms for the detected language
+    and return an English translation hint.
+
+    Args:
+        text: Input text to check
+        lang_code: Language code of the text (e.g., 'hi', 'ta', 'te', 'kn')
+
+    Returns:
+        English translation if a term is found, None otherwise
+    """
+    lang_dict_map = {
+        "hi": HINDI_FARMING,
+        "ta": TAMIL_FARMING,
+        "te": TELUGU_FARMING,
+    }
+
+    if lang_code == "kn":
+        return check_kannada_medical(text)
+
+    farming_dict = lang_dict_map.get(lang_code)
+    if not farming_dict:
+        return None
+
+    text_lower = text.lower().strip()
+
+    # Direct match
+    if text_lower in farming_dict:
+        translation = farming_dict[text_lower]
+        logger.debug(f"Regional term direct match ({lang_code}): '{text}' → '{translation}'")
+        return translation
+
+    # Partial match — check if text contains any key
+    for term, english in farming_dict.items():
+        if term in text:
+            translated_parts = []
+            for word in text.split():
+                translated_parts.append(farming_dict.get(word, word))
+            translation = " ".join(translated_parts)
+            logger.debug(f"Regional term partial match ({lang_code}): '{text}' → '{translation}'")
+            return translation
+
+    return None
+
+
+
 async def a_translate_to_english(text: str) -> str:
     """
     Translate text to English using Google Cloud Translation
@@ -164,15 +217,18 @@ async def a_translate_to_english(text: str) -> str:
 async def a_translate_to(text: str, lang_code: str) -> str:
     """
     Translate text to specified language
-    
+
     Args:
         text: Text to translate
         lang_code: Target language code (e.g., 'kn' for Kannada)
-        
+
     Returns:
-        Translated text
+        Translated text, or original text if credentials are unavailable
     """
     if not credentials:
+        logger.warning(
+            "Google Cloud credentials not available; returning original text without translation."
+        )
         return text
         
     translate_client = translate.Client(credentials=credentials)
@@ -192,36 +248,30 @@ async def a_translate_to(text: str, lang_code: str) -> str:
 
 async def detect_language_and_translate_to_english(input_msg):
     """
-    Detect the language of specified text and translate it to English
-    Enhanced with Kannada medical dictionary for better accuracy
-    
+    Detect the language of specified text and translate it to English.
+    Checks regional farming/medical dictionaries before falling back to
+    Google Translate for better domain-specific accuracy.
+
     Args:
         input_msg: Input message in any language
-        
+
     Returns:
         Tuple of (translated_text, detected_language)
     """
     if not credentials:
+        logger.warning(
+            "Google Cloud credentials not available; returning original text without translation."
+        )
         return input_msg, "en"
-    
-    # Step 0: Check Kannada medical dictionary first (with better logging)
-    dict_translation = check_kannada_medical(input_msg)
-    
-    if dict_translation:
-        print(f"✅ Medical Dictionary Match:")
-        print(f"   Input: '{input_msg}'")
-        print(f"   Translation: '{dict_translation}'")
-        print(f"   Source: Kannada Medical Dictionary")
-        return dict_translation, "kn"  # ✅ Return "kn" for Kannada
-    
+
     # Step 1: Detect language with Google
     translate_client = translate.Client(credentials=credentials)
-    
+
     try:
         language_detection = await asyncio.to_thread(translate_client.detect_language, input_msg)
         input_language_detected = language_detection["language"]
         confidence = language_detection.get("confidence", 0)
-        
+
         print(f"🌐 Language Detection:")
         print(f"   Input: '{input_msg}'")
         print(f"   Detected: {input_language_detected} (confidence: {confidence})")
@@ -230,7 +280,17 @@ async def detect_language_and_translate_to_english(input_msg):
         input_language_detected = "en"
         confidence = 0
 
-    # Step 2: Translate if not English
+    # Step 2: Check regional term dictionaries for supported languages
+    if input_language_detected != Constants.LANGUAGE_SHORT_CODE_ENG:
+        dict_translation = check_regional_terms(input_msg, input_language_detected)
+        if dict_translation:
+            print(f"✅ Regional Dictionary Match:")
+            print(f"   Input: '{input_msg}'")
+            print(f"   Translation: '{dict_translation}'")
+            print(f"   Language: {input_language_detected}")
+            return dict_translation, input_language_detected
+
+    # Step 3: Translate via Google Translate if not English
     if input_language_detected != Constants.LANGUAGE_SHORT_CODE_ENG:
         try:
             translated_input_message = await a_translate_to_english(input_msg)

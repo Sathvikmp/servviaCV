@@ -7,6 +7,15 @@ from django_core. config import Config
 
 logger = logging. getLogger(__name__)
 
+# Static fallback language list used when WITH_DB_CONFIG=False
+SUPPORTED_LANGUAGES = [
+    {"language_id": 1, "language_name": "English",  "language_display_name": "English",  "language_code": "en", "language_latn_code": None,     "language_bcp_code": "en-US"},
+    {"language_id": 2, "language_name": "Hindi",    "language_display_name": "हिन्दी",     "language_code": "hi", "language_latn_code": "hi-Latn", "language_bcp_code": "hi-IN"},
+    {"language_id": 3, "language_name": "Tamil",    "language_display_name": "தமிழ்",      "language_code": "ta", "language_latn_code": "ta-Latn", "language_bcp_code": "ta-IN"},
+    {"language_id": 4, "language_name": "Telugu",   "language_display_name": "తెలుగు",     "language_code": "te", "language_latn_code": "te-Latn", "language_bcp_code": "te-IN"},
+    {"language_id": 5, "language_name": "Kannada",  "language_display_name": "ಕನ್ನಡ",      "language_code": "kn", "language_latn_code": "kn-Latn", "language_bcp_code": "kn-IN"},
+]
+
 
 def get_language_by_code(language_code, with_db_config=Config. WITH_DB_CONFIG):
     """Get language details by code"""
@@ -66,6 +75,9 @@ def get_all_languages(with_db_config=Config.WITH_DB_CONFIG) -> list:
         except Exception as error:
             logger.error(error, exc_info=True)
 
+    if not language_list:
+        language_list = SUPPORTED_LANGUAGES
+
     return language_list
 
 
@@ -88,5 +100,11 @@ def get_language_by_id(language_id, with_db_config=Config.WITH_DB_CONFIG):
                     language = list(language_query.dicts().execute())[0]
         except Exception as error: 
             logger.error(error, exc_info=True)
+
+    if not language:
+        for lang in SUPPORTED_LANGUAGES:
+            if lang["language_id"] == language_id:
+                language = lang
+                break
 
     return language
