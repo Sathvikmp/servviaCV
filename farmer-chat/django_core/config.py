@@ -2,10 +2,20 @@ import os
 
 from dotenv import dotenv_values, load_dotenv
 
-# load_dotenv()
-ENV_CONFIG = dotenv_values(encoding="utf-8")
-if os.path.isfile(".config.env"):
-    ENV_CONFIG.update(dotenv_values(".config.env", encoding="utf-8"))
+# Compute paths relative to this file so it works regardless of CWD
+_BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_ENV_FILE = os.path.join(_BASE, ".env")
+_CONFIG_ENV_FILE = os.path.join(_BASE, ".config.env")
+
+# Actually load into os.environ so subprocesses and os.environ.get() calls work.
+# override=False means existing env vars (e.g. set by the shell or a container)
+# take precedence over values in the .env file.
+load_dotenv(_ENV_FILE, override=False)
+
+# Also populate ENV_CONFIG dict for code that reads from it
+ENV_CONFIG = dotenv_values(_ENV_FILE, encoding="utf-8")
+if os.path.isfile(_CONFIG_ENV_FILE):
+    ENV_CONFIG.update(dotenv_values(_CONFIG_ENV_FILE, encoding="utf-8"))
 
 
 def handle_boolean(value=False) -> bool:
@@ -78,3 +88,6 @@ class Config:
     )
     # Gemini API for skin disease detection
     GOOGLE_API_KEY = ENV_CONFIG.get("GOOGLE_API_KEY")
+
+    # Groq API key (used as fallback for translation when GCP credentials are unavailable)
+    GROQ_API_KEY = ENV_CONFIG.get("GROQ_API_KEY") or os.environ.get("GROQ_API_KEY")
